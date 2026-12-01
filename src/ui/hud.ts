@@ -1,0 +1,880 @@
+/**
+ * The HUD: everything that is ordinary page UI rather than the factory canvas.
+ * Goal card, side-goal card, toolbar, Pause / Clear floor / Settings / Help buttons,
+ * the status line, and the overlays (how to play, settings, level complete, confirm).
+ */
+import { Camera } from '../game/camera';
+import type { Dir } from '../game/dirs';
+import { getColorCap, legend as colorLegend } from '../game/numbers';
+import { checkPassword, grantAccess, hasAccess } from '../game/access';
+import { evaluate } from '../game/calc';
+import { drawComponent, type ViewState } from '../game/render';
+import type { Settings } from '../game/settings';
+import { drawTokenShape } from '../game/sprites';
+import type { ToolId } from '../game/types';
+import { ALL_UNLOCKS, FLOW_WINDOW, STAGE_HOLD, TICK_HZ, TOOL_INFO, TOOL_ORDER, UPGRADES, World, tierLabel } from '../game/world';
+import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, type SandboxConfig } from '../game/board';
+import { STATE_COLOR, fmt } from '../game/render';
+import { lockSentence, lockText } from '../game/input';
+import type { Building } from '../game/types';
+import { makeWordmark, GLYPHS } from './wordmark';
+import { Rain } from '../game/rain';
+import { fmtTime, type BestResult, type LevelScore } from '../game/score';
+
+export interface HudActions {
+  selectTool(t: ToolId | null): void;
+  toggleDelete(): void;
+  togglePause(): void;
+  clearFloor(): void;
+  resetSave(): void;
+  nextStage(): void;
+  seed(): number;
+  settingsChanged(): void;
+  mode(): 'story' | 'sandbox';
+  playSandbox(cfg: SandboxConfig): void;
+  backToStory(): void;
+  edited(): void;
+  /** Title screen: continue the story (or start a new one), continue the last sandbox. */
+  startStory(fresh: boolean): void;
+  continueSandbox(): void;
+  hasSave(mode: 'story' | 'sandbox'): string | null; // a short label like "STAGE 2 · L3", or null when there's no save
+  sound?(name: string): void;
+  /** G / the ▾ button: fold or unfold the goals panel (saved in settings). */
+  toggleGoals?(): void;
+  toggleCorners?(): void;
+  /** v0.8: undo the last edit (the UNDO button) and whether there is anything to undo. */
+  undo?(): void;
+  canUndo?(): boolean;
+}
+
+const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html) e.innerHTML = html;
+  return e;
+};
+
+/** Extra resolution so HUD pictures stay sharp when the UI scale setting enlarges them. */
+const HUD_RES = 1.5;
+function tokenCanvas(v: number, px: number): HTMLCanvasElement {
+  const dpr = (window.devicePixelRatio || 1) * HUD_RES;
+  const c = document.createElement('canvas');
+  c.width = c.height = Math.round(px * dpr);
+  c.style.width = c.style.height = `${px}px`;
+  const g = c.getContext('2d')!;
+  g.scale(dpr, dpr);
+  drawTokenShape(g, v, px / 2, px / 2, px * 0.36, true);
+  return c;
+}
+
+/** Little toolbar icons, drawn with the same code as the floor so they match exactly. */
+function toolIcon(tool: ToolId): HTMLCanvasElement {
+  const px = 34;
+  const dpr = (window.devicePixelRatio || 1) * HUD_RES;
+  const c = document.createElement('canvas');
+  c.width = c.height = px * dpr;
+  c.style.width = c.style.height = `${px}px`;
+  const g = c.getContext('2d')!;
+  g.scale(dpr, dpr);
+  const cam = new Camera();
+  cam.width = px; cam.height = px; cam.scale = px * 0.95; cam.x = 0.5; cam.y = 0.5;
+  const info = TOOL_INFO[tool];
+  if (info.type === 'belt') {
+    g.strokeStyle = 'rgba(25,224,112,0.3)'; g.lineWidth = 6; g.lineCap = 'round'; g.lineJoin = 'round';
+    const path = () => { g.beginPath(); g.moveTo(4, 24); g.lineTo(13, 24); g.lineTo(21, 16); g.lineTo(21, 4); };
+    path(); g.stroke();
+    g.strokeStyle = '#19e070'; g.lineWidth = 1.6; path(); g.stroke();
+    g.fillStyle = '#19e070'; g.beginPath(); g.arc(17, 20, 1.8, 0, 7); g.fill();
+    return c;
+  }
+  const view: ViewState = { tool: null, rot: 0, deleteMode: false, hover: null, previews: false, glow: true, time: 0, alpha: 0 };
+  const fake = { type: info.type, x: 0, y: 0, dir: 0 as Dir, a: null, b: null, c: null, out: null, timer: 0, value: 0, outs: [] as Dir[], flash: -999, mode: 0, filters: [null, null, null], blocked: false };
+  drawComponent(g, cam, new World(), fake, view, 1);
+  return c;
+}
+
+export class Hud {
+  root: HTMLElement;
+  private actions: HudActions;
+  private settings: Settings;
+  private statusMsg!: HTMLElement;
+  private statusMeta!: HTMLElement;
+  private goalCard!: HTMLElement;
+  private sideCard!: HTMLElement;
+  private pauseBtn!: HTMLButtonElement;
+  private toolBtns = new Map<ToolId | 'delete', HTMLButtonElement>();
+  private toolTip!: HTMLElement;
+  private overlay: HTMLElement | null = null;
+  private overlayKind = '';
+  private toasts!: HTMLElement;
+  private lastGoalKey = '';
+  private lastSideKey = '';
+  private lastToolKey = '';
+  private tipEl!: HTMLElement;
+  private alertEl!: HTMLElement;
+  private alertTimer = 0;
+  private navEl!: HTMLElement;
+  private toolbarEl!: HTMLElement;
+  private splashEl: HTMLElement | null = null;
+  private onNavClose: (() => void) | null = null;
+  /** The world the HUD last drew (for tooltips that need unlock state). */
+  private world: World | null = null;
+
+  constructor(root: HTMLElement, actions: HudActions, settings: Settings) {
+    this.root = root;
+    this.actions = actions;
+    this.settings = settings;
+    this.build();
+  }
+
+  private build() {
+    const brand = h('div', 'brand');
+    brand.appendChild(makeWordmark('NUMBERZ', 4));
+    brand.appendChild(h('div', 'sub', 'MATH FACTORY // BUILD 0.8'));
+    this.root.appendChild(brand);
+
+    // ---- top-right: buttons + goal
+    const tr = h('div', 'topright');
+    const row = h('div', 'btnrow');
+    this.pauseBtn = this.button('PAUSE', () => this.actions.togglePause(), 'Pause / resume the clock (Space)');
+    row.append(
+      this.pauseBtn,
+      this.undoBtn = this.button('↶ UNDO', () => this.actions.undo?.(), 'Undo the last edit (Ctrl+Z) · redo: Ctrl+Y'),
+      this.button('CLEAR FLOOR', () => this.confirm('CLEAR FLOOR?', 'Removes everything you built. Glitches and the CPU stay. Streams will break, so the checklist waits until you rebuild them.', 'CLEAR', () => this.actions.clearFloor()), 'Remove everything you built (glitches stay)'),
+      this.button('SETTINGS', () => this.toggleSettings(), 'Settings: text size, sound, rain, save, main menu'),
+      this.button('? HELP', () => this.toggleHelp(), 'How to play (H)'),
+      this.button('⌨ CONTROLS', () => this.toggleControls(), 'Every key and mouse control'),
+    );
+    tr.appendChild(row);
+    this.goalCard = h('div', 'card goal');
+    this.sideCard = h('div', 'card side');
+    tr.append(this.goalCard, this.sideCard);
+    this.root.appendChild(tr);
+
+    // ---- toolbar
+    const bar = h('div', 'toolbar');
+    for (const t of TOOL_ORDER) {
+      const info = TOOL_INFO[t];
+      const b = h('button', 'tool');
+      b.appendChild(toolIcon(t));
+      b.appendChild(h('span', 'tl', info.label));
+      b.appendChild(h('span', 'tk', info.key));
+      b.appendChild(h('span', 'lock', ''));
+      b.addEventListener('click', () => { this.actions.selectTool(t); b.blur(); });
+      b.addEventListener('mouseenter', () => this.showTip(t));
+      b.addEventListener('mouseleave', () => this.showTip(null));
+      this.toolBtns.set(t, b);
+      bar.appendChild(b);
+    }
+    const del = h('button', 'tool del');
+    del.innerHTML = '<span class="xicon">✕</span><span class="tl">DELETE</span><span class="tk">DEL</span>';
+    del.addEventListener('click', () => { this.actions.toggleDelete(); del.blur(); });
+    del.addEventListener('mouseenter', () => this.showTip('delete'));
+    del.addEventListener('mouseleave', () => this.showTip(null));
+    this.toolBtns.set('delete', del);
+    bar.appendChild(del);
+    this.toolTip = h('div', 'tooltip');
+    this.root.appendChild(this.toolTip);
+    const toolwrap = h('div', 'toolwrap');
+    toolwrap.appendChild(bar);
+    this.toolbarEl = bar;
+    this.root.appendChild(toolwrap);
+    window.addEventListener('resize', () => this.fitToolbar());
+    requestAnimationFrame(() => this.fitToolbar());
+
+    // ---- first-time tip: a big centered panel (does not block play)
+    this.tipEl = h('div', 'tipbox');
+    this.tipEl.style.display = 'none';
+    this.root.appendChild(this.tipEl);
+
+    // ---- big center alert (refused raw numbers, the "99 is the max" notice)
+    this.alertEl = h('div', 'alert');
+    this.alertEl.style.display = 'none';
+    this.root.appendChild(this.alertEl);
+
+    // ---- first-time navigation note
+    this.navEl = h('div', 'navnote', '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move · <b>mouse wheel</b> to zoom · <kbd>F</kbd> back to the CPU</span><button class="x" aria-label="Close">✕</button>');
+    this.navEl.style.display = 'none';
+    this.navEl.querySelector('.x')!.addEventListener('click', () => { this.hideNavNote(); this.onNavClose?.(); });
+    this.root.appendChild(this.navEl);
+
+    // ---- toasts + status line
+    this.toasts = h('div', 'toasts');
+    this.root.appendChild(this.toasts);
+    const status = h('div', 'status');
+    this.statusMsg = h('span', 'msg');
+    this.statusMeta = h('span', 'meta');
+    status.append(this.statusMsg, this.statusMeta);
+    this.root.appendChild(status);
+  }
+
+  private button(label: string, fn: () => void, title = ''): HTMLButtonElement {
+    const b = h('button', 'btn', label);
+    b.title = title;
+    b.addEventListener('click', (e) => { fn(); (e.currentTarget as HTMLElement).blur(); });
+    return b;
+  }
+
+  private showTip(t: ToolId | 'delete' | null) {
+    if (!t) { this.toolTip.style.display = 'none'; return; }
+    let txt = t === 'delete' ? '<b>DELETE</b> [Del] Click or drag to remove. Shift + right-click: a whole line.' : `<b>${TOOL_INFO[t].label}</b> [${TOOL_INFO[t].key}] ${TOOL_INFO[t].desc}`;
+    if (t !== 'delete' && this.world && !this.world.isUnlocked(t)) {
+      txt += this.world.sandbox?.disabled.includes(t)
+        ? '<br><span class="warn">OFF in this sandbox.</span>'
+        : `<br><span class="warn">LOCKED: ${lockSentence(t)}</span>`;
+    }
+    this.toolTip.innerHTML = txt;
+    this.toolTip.style.display = 'block';
+  }
+
+  // ================================================================ per-frame update
+  private undoBtn!: HTMLButtonElement;
+  update(w: World, s: { tool: ToolId | null; deleteMode: boolean; paused: boolean; status: string; statusClass: string; meta: string }) {
+    this.world = w;
+    this.pauseBtn.textContent = s.paused ? 'RESUME' : 'PAUSE';
+    this.pauseBtn.classList.toggle('on', s.paused);
+    const can = this.actions.canUndo?.() ?? false;
+    if (this.undoBtn.classList.contains('off') === can) this.undoBtn.classList.toggle('off', !can);
+    const msgHtml = `${s.status}<span class="cursor"></span>`;
+    if (this.statusMsg.innerHTML !== msgHtml) this.statusMsg.innerHTML = msgHtml;
+    this.statusMsg.className = `msg ${s.statusClass}`;
+    if (this.statusMeta.textContent !== s.meta) this.statusMeta.textContent = s.meta;
+
+    // goal card: the stage checklist (G or the ▾ button folds the whole goals panel to a thin bar)
+    const folded = this.settings.goalsCollapsed;
+    const gk = `${folded}:${w.mode}:${w.cornersOn}:${w.stage}:${w.reached}:${w.liveNow.join()}:${w.allDone}:${w.stageComplete}:${Math.floor(w.holdTicks / 15)}`;
+    const goalsDirty = gk !== this.lastGoalKey;
+    if (goalsDirty) {
+      this.lastGoalKey = gk;
+      this.goalCard.innerHTML = '';
+      const n = w.levelCount;
+      const live = w.liveNow.filter(Boolean).length;
+      const fold = `<button class="fold" title="${folded ? 'Show the goals (G)' : 'Fold the goals to a thin bar (G)'}" aria-label="Fold goals">${folded ? '▸' : '▾'}</button>`;
+      const head = h('div', 'cardhead', folded
+        ? `<span>${fold}${w.allDone ? 'DONE' : w.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${w.stage}/${LAST_STAGE}`}</span><span class="dim">${live}/${n}</span>`
+        : w.allDone
+        ? `<span>${fold}ALL STAGES COMPLETE</span><span class="dim">FREE BUILD</span>`
+        : w.mode === 'sandbox' ? `<span>${fold}SANDBOX · ${w.hub.size}×${w.hub.size} CPU</span><span class="dim">${live}/${n} LIVE</span>`
+        : `<span>${fold}STAGE ${w.stage}/${LAST_STAGE} · ${STAGES[w.stage - 1].name}</span><span class="dim">${live}/${n} LIVE</span>`);
+      head.style.cursor = 'pointer';
+      head.addEventListener('click', () => this.actions.toggleGoals?.());
+      this.goalCard.appendChild(head);
+      this.goalCard.classList.toggle('folded', folded);
+      if (folded) {
+        // folded: just a thin bar with one dot per level (live / build / locked)
+        const dots = h('div', 'folddots');
+        for (let i = 0; i < n; i++) { const d = h('span', 'fdot'); d.style.background = STATE_COLOR[w.levelState(i)]; dots.appendChild(d); }
+        head.querySelector('.dim')!.after(dots);
+      }
+    }
+    if (goalsDirty && !folded) {
+      const n = w.levelCount;
+      const cur = w.current;
+      const list = h('div', 'checklist' + (n > 6 ? ' compact' : ''));
+      for (let i = 0; i < n; i++) {
+        const st = w.levelState(i);
+        const row = h('div', `crow ${st}${i === cur ? ' cur' : ''}`);
+        const pin = w.pins[i];
+        row.appendChild(h('span', 'cl', `L${i + 1}`));
+        if (st === 'locked') row.appendChild(h('span', 'qmark', '?'));
+        else row.appendChild(tokenCanvas(w.goals[i], n > 6 ? 22 : 28));
+        const label = st === 'locked' ? 'locked' : `${fmt(w.goals[i])} → ${['top', 'right', 'bottom', 'left'][pin.side]} pin`;
+        row.appendChild(h('span', 'ct', label));
+        const chip = { live: 'LIVE', build: 'BUILD', broken: 'BROKEN', locked: 'LOCKED' }[st];
+        const c = h('span', 'chip', chip);
+        c.style.color = STATE_COLOR[st];
+        c.style.borderColor = STATE_COLOR[st];
+        row.appendChild(c);
+        list.appendChild(row);
+      }
+      this.goalCard.appendChild(list);
+      let hint = '';
+      if (w.allDone) hint = w.mode === 'sandbox' ? 'Sandbox board cleared. Keep building, or start a new one from SETTINGS → MAIN MENU.' : 'Story complete! Keep building here, or open SETTINGS → MAIN MENU → SANDBOX CHALLENGE (glitches get all 4 outputs).';
+      else if (cur === -1) hint = `All streams live. Hold for ${STAGE_HOLD}s to finish the stage.`;
+      else if (w.levelState(cur) === 'broken') hint = `Stream L${cur + 1} broke. Reconnect it to continue the checklist.`;
+      else hint = w.hints[cur] ?? (cur === 0 ? `Make ${fmt(w.goals[0])} with any tools and send it to pin L1. The CPU only takes tool-made numbers.` : `Keep every earlier stream flowing while you build L${cur + 1}. The CPU only takes tool-made numbers.`);
+      this.goalCard.appendChild(h('div', 'goaltxt', `<div class="hint">${hint}</div>`));
+      if (cur === -1 && !w.allDone) {
+        const bar = h('div', 'bar');
+        const fill = h('div', 'fill');
+        fill.style.width = `${Math.min(100, (w.holdTicks / (STAGE_HOLD * TICK_HZ)) * 100)}%`;
+        fill.style.background = '#00ff66';
+        bar.appendChild(fill);
+        this.goalCard.appendChild(bar);
+      }
+    }
+    // corner card: the four tool-unlock ladders, a panel of its own with its own fold button (v0.7). Hidden in a
+    // sandbox where the tools were picked in setup (nothing to unlock there).
+    const showSide = w.cornersShown;
+    const cfold = this.settings.cornersCollapsed;
+    this.sideCard.style.display = showSide ? '' : 'none';
+    const sk = `${cfold}:${w.mode}:${w.cornersOn}:${w.upTier.join()}:${w.upCount.join()}`;
+    if (showSide && sk !== this.lastSideKey) {
+      this.lastSideKey = sk;
+      this.sideCard.innerHTML = '';
+      this.sideCard.classList.toggle('folded', cfold);
+      const cbtn = `<button class="fold cfold" title="${cfold ? 'Show the corner unlocks' : 'Fold the corner unlocks'}" aria-label="Fold corners">${cfold ? '▸' : '▾'}</button>`;
+      const done = w.upTier.reduce((a, b) => a + b, 0);
+      const chead = h('div', 'cardhead', `<span>${cbtn}CORNERS${cfold ? '' : ' · TOOL UNLOCKS'}</span><span class="dim">${!w.cornersOn ? 'OFF UNTIL L1' : cfold ? `${done}/12 TIERS` : 'IN ORDER'}</span>`);
+      chead.style.cursor = 'pointer';
+      chead.addEventListener('click', () => this.actions.toggleCorners?.());
+      this.sideCard.appendChild(chead);
+    }
+    if (showSide && !cfold && sk === this.lastSideKey && this.sideCard.childElementCount === 1) {
+      UPGRADES.tracks.forEach((tr, k) => {
+        const tier = w.upgradeGoal(k);
+        const maxed = w.upTier[k] >= tr.tiers.length;
+        const row = h('div', 'urow' + (tier ? '' : ' off'));
+        const next = tr.tiers[Math.min(w.upTier[k], tr.tiers.length - 1)];
+        const what = maxed ? 'ALL UNLOCKED' : `${w.upCount[k]}/${next.count} × ${tierLabel(next)} → ${next.reward}`;
+        row.innerHTML = `<span class="un">${tr.name}</span><span class="ut">${['', 'I', 'II', 'III'][w.upTier[k]] || '—'}</span><span class="ug">${what}</span>`;
+        const bar = h('div', 'bar cyan thin');
+        const fill = h('div', 'fill');
+        fill.style.width = tier ? `${(w.upCount[k] / tier.count) * 100}%` : maxed ? '100%' : '0';
+        bar.appendChild(fill);
+        row.appendChild(bar);
+        this.sideCard.appendChild(row);
+      });
+      this.sideCard.appendChild(h('div', 'goaltxt', `<div class="hint">${w.cornersOn ? 'Feed a corner its tool-made number to unlock tools.' : 'Switch the CPU on (L1) to wake the corners.'}</div>`));
+    }
+    // toolbar state
+    const tk = `${[...w.unlocks].join()}:${s.tool}:${s.deleteMode}`;
+    if (tk !== this.lastToolKey) {
+      this.lastToolKey = tk;
+      for (const [t, b] of this.toolBtns) {
+        if (t === 'delete') { b.classList.toggle('on', s.deleteMode); continue; }
+        const unlocked = w.isUnlocked(t);
+        b.classList.toggle('locked', !unlocked);
+        b.classList.toggle('on', s.tool === t);
+        (b.querySelector('.lock') as HTMLElement).textContent = unlocked ? '' : w.sandbox?.disabled.includes(t) ? 'OFF' : lockText(t);
+      }
+    }
+  }
+
+  /** UI scale (1 / 1.25 / 1.5): every HUD panel grows (CSS variable --ui). */
+  setUiScale(k: number) { document.documentElement.style.setProperty('--ui', String(k)); this.fitToolbar(); }
+  /** The toolbar grows with the UI size, but never wider than the window (16 tools in 0.5): CSS variable --tbs. */
+  fitToolbar() {
+    const ui = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui')) || 1;
+    const natural = this.toolbarEl.offsetWidth; // layout width, before the scale transform
+    const fit = natural ? (window.innerWidth - 24) / natural : ui;
+    document.documentElement.style.setProperty('--tbs', String(Math.min(ui, fit)));
+  }
+
+  /** Pulsing glow on the toolbar buttons a tip talks about. */
+  setHighlight(tools: ToolId[]) {
+    for (const [t, b] of this.toolBtns) b.classList.toggle('hl', tools.includes(t as ToolId));
+  }
+
+  /** A big message in the middle of the screen for a few seconds (optionally flashing the toolbar red). */
+  centerAlert(html: string, kind: 'bad' | 'warn' = 'bad', ms = 4000, flashToolbar = false) {
+    this.alertEl.innerHTML = html;
+    this.alertEl.className = `alert ${kind}`;
+    this.alertEl.style.display = 'block';
+    void this.alertEl.offsetWidth;
+    this.alertEl.classList.add('in');
+    clearTimeout(this.alertTimer);
+    this.alertTimer = window.setTimeout(() => { this.alertEl.style.display = 'none'; }, ms);
+    if (flashToolbar) {
+      this.toolbarEl.classList.remove('flashbad');
+      void this.toolbarEl.offsetWidth; // restart the animation
+      this.toolbarEl.classList.add('flashbad');
+    }
+  }
+  get alertOpen(): boolean { return this.alertEl.style.display !== 'none'; }
+  get alertText(): string { return this.alertEl.textContent ?? ''; }
+
+  showNavNote(onClose: () => void) { this.onNavClose = onClose; this.navEl.style.display = 'flex'; }
+  hideNavNote() { this.navEl.style.display = 'none'; }
+  get navOpen(): boolean { return this.navEl.style.display !== 'none'; }
+
+  toast(html: string, kind = '') {
+    const t = h('div', `toast ${kind}`, html);
+    this.toasts.appendChild(t);
+    setTimeout(() => t.classList.add('out'), 2600);
+    setTimeout(() => t.remove(), 3200);
+    while (this.toasts.children.length > 4) this.toasts.firstChild!.remove();
+  }
+
+  // ================================================================ overlays
+  get modalOpen(): boolean { return !!this.splashEl || (!!this.overlay && this.overlayKind !== 'settings' && this.overlayKind !== 'router'); }
+  get splashOpen(): boolean { return !!this.splashEl; }
+  get overlayName(): string { return this.overlayKind; }
+  get anyOverlay(): boolean { return !!this.overlay; }
+  /** For Esc (see escAction in input.ts). */
+  escInfo() {
+    return { splash: !!this.splashEl, level: this.overlayKind === 'level', modal: this.modalOpen && !this.splashEl && this.overlayKind !== 'level',
+      panel: this.overlayKind === 'settings' || this.overlayKind === 'router' || this.tipOpen };
+  }
+  /** Esc: close Settings / the router panel, else the tip (as if GOT IT was pressed). */
+  closePanel() {
+    if (this.overlayKind === 'settings' || this.overlayKind === 'router') { this.closeOverlay(); return; }
+    if (this.tipOpen) (this.tipEl.querySelector('.go') as HTMLButtonElement | null)?.click();
+  }
+  openSettings() { if (this.overlayKind !== 'settings') this.toggleSettings(); }
+
+  // ================================================================ hidden calculator (cheat: = = = quickly)
+  private calcKeys: ((e: KeyboardEvent) => void) | null = null;
+  /** A small calculator. Type or click; Enter (or the = button) works it out; Esc or the = KEY closes it. Not mentioned anywhere in the game. */
+  showCalc() {
+    if (this.overlayKind === 'calc') { this.closeOverlay(); return; }
+    const p = h('div', 'panel calc');
+    const keys = ['C', '(', ')', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '⌫', '0', '.', '='];
+    p.innerHTML = `<div class="ptitle">CALC <button class="x" aria-label="Close">✕</button></div>
+      <div class="cdisp"><div class="cexpr"></div><div class="cres">0</div></div>
+      <div class="ckeys">${keys.map((k) => `<button class="btn ck${k === '=' ? ' go' : ''}" data-k="${k}">${k}</button>`).join('')}</div>`;
+    let expr = '';
+    let res = '0';
+    const show = () => { (p.querySelector('.cexpr') as HTMLElement).textContent = expr; (p.querySelector('.cres') as HTMLElement).textContent = res; };
+    const press = (k: string) => {
+      if (k === 'C') { expr = ''; res = '0'; }
+      else if (k === '⌫') expr = expr.slice(0, -1);
+      else if (k === '=') { const v = evaluate(expr); res = v === null ? 'ERROR' : String(v); if (v !== null) expr = String(v).replace('-', '−'); }
+      else expr += k;
+      if (k !== '=' && k !== 'C') { const v = evaluate(expr); if (v !== null) res = String(v); }
+      show();
+    };
+    p.querySelectorAll<HTMLButtonElement>('.ck').forEach((b) => b.addEventListener('click', () => { press(b.dataset.k!); b.blur(); }));
+    p.querySelector('.x')!.addEventListener('click', () => this.closeOverlay());
+    this.open('calc', p);
+    const map: Record<string, string> = { '*': '×', x: '×', '/': '÷', '-': '−', '+': '+', '(': '(', ')': ')', '.': '.', ',': '.', backspace: '⌫', delete: 'C', enter: '=' };
+    this.calcKeys = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (k === 'escape') return; // input.ts closes the panel
+      if (k === '=') { e.preventDefault(); e.stopImmediatePropagation(); this.closeOverlay(); return; }
+      const m = /^[0-9]$/.test(k) ? k : map[k];
+      if (m) { e.preventDefault(); e.stopImmediatePropagation(); press(m); }
+    };
+    window.addEventListener('keydown', this.calcKeys, true);
+    show();
+  }
+
+  closeOverlay(): boolean {
+    if (!this.overlay) return false;
+    if (this.overlayKind === 'level') return false; // must press Continue
+    if (this.calcKeys) { window.removeEventListener('keydown', this.calcKeys, true); this.calcKeys = null; }
+    this.overlay.remove();
+    this.overlay = null;
+    this.overlayKind = '';
+    return true;
+  }
+
+  private open(kind: string, panel: HTMLElement, backdrop = true) {
+    this.overlay?.remove();
+    const wrap = h('div', backdrop ? 'overlay' : 'overlay nobg');
+    wrap.appendChild(panel);
+    if (backdrop) wrap.addEventListener('pointerdown', (e) => { if (e.target === wrap && kind !== 'level') this.closeOverlay(); });
+    this.root.appendChild(wrap);
+    this.overlay = wrap;
+    this.overlayKind = kind;
+  }
+
+  toggleHelp() {
+    if (this.overlayKind === 'help') { this.closeOverlay(); return; }
+    const p = h('div', 'panel help');
+    const legend = colorLegend(getColorCap()).map(([t, c]) => `<span class="sw" style="color:${c};border-color:${c}">${t}</span>`).join('');
+    p.innerHTML = `
+      <div class="ptitle">HOW TO PLAY <button class="x" aria-label="Close">✕</button></div>
+      <p class="lead"><b>Glitches</b> leak raw, unstable number streams. The <b>CPU</b> only accepts streams that went through a <b>tool</b> (an equation or a converter). Each level wants one number on its <b>goal pin</b>: get it flowing, and <b>keep it flowing</b>.</p>
+      <ol>
+        <li><b>Glitches</b> pour one number each. In stage <b>N</b> a glitch feeds <b>N</b> sides (sandbox: 4). New boards: each glitch draws its number as a trace. Delete it (<kbd>Shift</kbd> + right-click) or continue it.</li>
+        <li><b>Traces</b> (<kbd>1</kbd>): drag from a glitch to a pin. Only the raw <b>0</b> at Stage 1 Level 1 is accepted untouched; it switches the CPU on.</li>
+        <li><b>Machines</b> (+ × − ÷ ‖): <b>A</b> left pin, <b>B</b> right (Add also takes <b>C</b> in the back). <kbd>T</kbd> flips the order. <b>Converters</b> (√ ↔ ±1 x² x³ −x) take one number in the back.</li>
+        <li><b>Corners</b> unlock tools: feed a corner its number 5 / 10 / 15 times per tier, in order.</li>
+        <li><b>99 is the max</b> (and −99 the lowest). Sandbox has a 999 mode.</li>
+        <li><b>Checklist:</b> level N opens while levels 1…N−1 are <b style="color:#00ff66">LIVE</b> (number arrived in the last ${FLOW_WINDOW} s). Hold all live ${STAGE_HOLD} s to finish the stage.</li>
+        <li><b>Wrong numbers</b> are refused and back up. A <b>Router</b> sorts by value; a <b>Merger</b> joins lines.</li>
+      </ol>
+      <div class="cols">
+        <div>
+          <div class="sub">READING A NUMBER</div>
+          <div class="legend">${legend}</div>
+          <div class="shapes"></div>
+          <p class="small">Color = size: reds (most negative) → yellow (−1) → white 0 → greens → blues → purples (biggest). <b>Circle</b> = even, <b>square</b> = odd, <b>tick</b> = prime, <b>dashed</b> = negative. Raw glitch numbers flicker; tool-made ones are steady.</p>
+        </div>
+        <div>
+          <div class="sub">SCORES</div>
+          <p class="small">Each level is scored when its stream first goes live: <b>time</b>, <b>parts</b> (your traces + machines feeding that pin) and <b>area</b> (the rectangle around them). Beat par on two for ★★, on all three for ★★★. Your bests are kept in this browser.</p>
+          <div class="sub">CONTROLS</div>
+          <p class="small">Every key is in <b>⌨ CONTROLS</b> (top right, or Settings). Handy ones: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Q</kbd> copy a tool exactly, <kbd>T</kbd> switch its mode, <kbd>R</kbd> rotate.</p>
+          <button class="btn ctl">⌨ CONTROLS</button>
+        </div>
+      </div>
+      <div class="pfoot"><button class="btn go">GOT IT</button></div>`;
+    // swap in real token pictures for the shape examples
+    const shapes = p.querySelector('.shapes')!;
+    shapes.innerHTML = '';
+    for (const v of [4, 9, 7, 0, -7]) { const c = tokenCanvas(v, 38); c.title = `${v}`; shapes.appendChild(c); }
+    shapes.appendChild(h('span', 'small', 'even · odd · prime · zero · negative'));
+    p.querySelector('.x')!.addEventListener('click', () => this.closeOverlay());
+    p.querySelector('.go')!.addEventListener('click', () => this.closeOverlay());
+    p.querySelector('.ctl')!.addEventListener('click', () => { this.closeOverlay(); this.toggleControls(); });
+    this.open('help', p);
+  }
+
+  /** v0.8: every hotkey and mouse control, grouped. Opened from the ⌨ CONTROLS button, Settings, or the help panel. */
+  toggleControls() {
+    if (this.overlayKind === 'controls') { this.closeOverlay(); return; }
+    const p = h('div', 'panel controls');
+    const row = (k: string, what: string) => `<tr><td>${k}</td><td>${what}</td></tr>`;
+    const kb = (...ks: string[]) => ks.map((k) => `<kbd>${k}</kbd>`).join(' ');
+    p.innerHTML = `
+      <div class="ptitle">CONTROLS <button class="x" aria-label="Close">✕</button></div>
+      <div class="cgrid">
+        <div><div class="sub">TOOLS</div><table class="keys">
+          ${row(kb('1', '2', '3', '4', '5'), '1 Trace · 2 Add · 3 Multiply · 4 Subtract · 5 Divide')}
+          ${row(kb('6', '7', '8', '9', '0'), '6 Splitter · 7 Merger · 8 Router · 9 Repeater · 0 Mirror')}
+          ${row(kb('N', 'B', 'V'), 'N Negate · B Combine · V +1 / −1')}
+          ${row(kb('C', 'X', 'Z'), 'C Cube · X Square · Z Root')}
+          ${row(kb('Q'), 'Copy the tool under the cursor exactly: type, facing, T mode, router filters')}
+          ${row(kb('T'), 'Switch a machine: Subtract / Combine order · Divide round ↓ / ↑ · +1 / −1 (hovered, selected, or the one you hold)')}
+          ${row(kb('R'), 'Rotate the tool you hold, the selected machine, or the one under the cursor')}
+          ${row(`${kb('Delete')} / ${kb('Backspace')}`, 'Delete tool on / off')}
+        </table></div>
+        <div><div class="sub">BUILDING</div><table class="keys">
+          ${row('Left drag', 'Draw traces (start on a glitch or machine to pull from it) · place machines')}
+          ${row('Right click / drag', 'Delete · on an empty square: put the tool down')}
+          ${row(`${kb('Shift')} + right click`, 'Delete a whole trace line (stops at machines, glitches and the CPU)')}
+          ${row('Click a machine', 'Select it (no tool held) · a router also opens its filters')}
+          ${row(`${kb('Ctrl')} + ${kb('Z')}`, 'Undo the last edit (also the ↶ UNDO button) · up to 50 steps')}
+          ${row(`${kb('Ctrl')} + ${kb('Y')}`, `Redo (or ${kb('Ctrl')} + ${kb('Shift')} + ${kb('Z')})`)}
+        </table></div>
+        <div><div class="sub">CAMERA</div><table class="keys">
+          ${row(`${kb('W', 'A', 'S', 'D')} / arrows`, 'Pan')}
+          ${row('Middle drag', 'Pan (left drag too, with no tool held)')}
+          ${row(`Wheel · ${kb('+')} ${kb('−')}`, 'Zoom')}
+          ${row(kb('F'), 'Back to the CPU')}
+        </table></div>
+        <div><div class="sub">OTHER</div><table class="keys">
+          ${row(kb('Space'), 'Pause / resume')}
+          ${row(kb('Esc'), 'Drop the tool / deselect · close a panel · otherwise open Settings')}
+          ${row(kb('G'), 'Fold / unfold the stage goals (each panel also has its own ▾)')}
+          ${row(kb('K'), 'Sound on / off')}
+          ${row(kb('H'), 'How to play')}
+        </table></div>
+      </div>
+      <div class="pfoot"><button class="btn go">GOT IT</button></div>`;
+    p.querySelector('.x')!.addEventListener('click', () => this.closeOverlay());
+    p.querySelector('.go')!.addEventListener('click', () => this.closeOverlay());
+    this.open('controls', p);
+  }
+
+  // ================================================================ v0.8 results card (a level's stream went live)
+  private resultEl: HTMLElement | null = null;
+  private resultTimer = 0;
+  get resultOpen(): boolean { return !!this.resultEl; }
+  /** A small card (top left): this run vs your best and par for time, parts and area, and the stars. */
+  showResult(sc: LevelScore, res: BestResult, title: string) {
+    this.hideResult();
+    const el = h('div', 'card result');
+    const star = (n: number) => '★'.repeat(n) + '☆'.repeat(3 - n);
+    const line = (name: string, v: string, best: string, par: string, ok: boolean, isNew: boolean) =>
+      `<tr><td>${name}</td><td class="${ok ? 'ok' : 'miss'}">${v}${isNew && !res.first ? ' <b class="nb">NEW</b>' : ''}</td><td>${best}</td><td class="dim">${par}</td></tr>`;
+    el.innerHTML = `
+      <div class="cardhead"><span>${title}</span><button class="x" aria-label="Close">✕</button></div>
+      <div class="stars s${sc.stars}">${star(sc.stars)}</div>
+      <table class="rt"><tr class="dim"><td></td><td>THIS RUN</td><td>BEST</td><td>PAR</td></tr>
+        ${line('TIME', fmtTime(sc.time), fmtTime(res.best.time), fmtTime(sc.par.time), sc.time <= sc.par.time, res.isNew.time)}
+        ${line('PARTS', String(sc.parts), String(res.best.parts), String(sc.par.parts), sc.parts <= sc.par.parts, res.isNew.parts)}
+        ${line('AREA', String(sc.area), String(res.best.area), String(sc.par.area), sc.area <= sc.par.area, res.isNew.area)}
+      </table>
+      <div class="rfoot dim">${res.first ? 'FIRST CLEAR · BEST SAVED' : res.isNew.stars ? 'NEW BEST STARS' : `BEST ${star(res.best.stars)}`} · PAR ON 2 = ★★ · ALL 3 = ★★★</div>`;
+    el.querySelector('.x')!.addEventListener('click', () => this.hideResult());
+    this.root.appendChild(el);
+    this.resultEl = el;
+    this.resultTimer = window.setTimeout(() => this.hideResult(), 9000);
+  }
+  hideResult() { clearTimeout(this.resultTimer); this.resultEl?.remove(); this.resultEl = null; }
+
+  toggleSettings() {
+    if (this.overlayKind === 'settings') { this.closeOverlay(); return; }
+    const s = this.settings;
+    const p = h('div', 'panel settings');
+    p.innerHTML = `
+      <div class="ptitle">SETTINGS <button class="x" aria-label="Close">✕</button></div>
+      <div class="setrow"><span>TEXT &amp; UI SIZE</span><span class="seg" data-k="uiScale">
+        <button class="btn" data-v="1">SMALL</button><button class="btn" data-v="1.25">NORMAL</button><button class="btn" data-v="1.5">LARGE</button></span></div>
+      <div class="setrow"><span>SOUND <kbd>K</kbd></span><span class="seg" data-k="muted"><button class="btn" data-v="false">ON</button><button class="btn" data-v="true">MUTED</button></span></div>
+      <div class="setrow"><span>MUSIC</span><input type="range" min="0" max="1" step="0.05" data-k="musicVol"></div>
+      <div class="setrow"><span>EFFECTS</span><input type="range" min="0" max="1" step="0.05" data-k="sfxVol"></div>
+      <div class="sep"></div>
+      <div class="setrow"><span>DIGIT RAIN</span><span class="seg" data-k="rain">
+        <button class="btn" data-v="off">OFF</button><button class="btn" data-v="dim">DIM</button><button class="btn" data-v="on">ON</button></span></div>
+      <div class="setrow"><span>RAIN SPEED</span><input type="range" min="0.25" max="2" step="0.05" data-k="rainSpeed"></div>
+      <div class="setrow"><span>RAIN DENSITY</span><input type="range" min="0.1" max="1" step="0.05" data-k="rainDensity"></div>
+      <div class="setrow"><span>MACHINE PREVIEWS</span><span class="seg" data-k="previews"><button class="btn" data-v="false">OFF</button><button class="btn" data-v="true">ON</button></span></div>
+      <div class="setrow"><span>NEON GLOW</span><span class="seg" data-k="glow"><button class="btn" data-v="false">OFF</button><button class="btn" data-v="true">ON</button></span></div>
+      <p class="small">Color always means size, so there is no color setting. Turn rain or glow off if the game feels slow.</p>
+      <div class="sep"></div>
+      <div class="setrow"><span>CONTROLS</span><button class="btn ctl">⌨ SHOW ALL KEYS</button></div>
+      <div class="setrow"><span>BOARD SEED</span><code class="seed">${this.actions.seed()}</code></div>
+      <div class="setrow"><span>SAVE</span><button class="btn danger reset">${this.actions.mode() === 'sandbox' ? 'NEW SANDBOX' : 'NEW GAME'}</button></div>
+      <div class="setrow"><span>MODE · ${this.actions.mode() === 'sandbox' ? 'SANDBOX' : 'STORY'}</span><button class="btn mode">MAIN MENU</button></div>
+      <p class="small">Progress saves automatically in this browser on this computer (no account). Story and sandbox keep separate saves.</p>`;
+    const refresh = () => {
+      p.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
+        const k = seg.dataset.k as keyof Settings;
+        seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', String(s[k]) === b.dataset.v));
+      });
+      p.querySelectorAll<HTMLInputElement>('input[type=range]').forEach((r) => { r.value = String(s[r.dataset.k as keyof Settings]); });
+    };
+    p.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
+      seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.addEventListener('click', () => {
+        const k = seg.dataset.k!;
+        const val = b.dataset.v!;
+        (s as unknown as Record<string, unknown>)[k] = val === 'true' ? true : val === 'false' ? false : /^[\d.]+$/.test(val) ? parseFloat(val) : val;
+        refresh();
+        this.actions.settingsChanged();
+      }));
+    });
+    p.querySelectorAll<HTMLInputElement>('input[type=range]').forEach((r) => r.addEventListener('input', () => {
+      (s as unknown as Record<string, unknown>)[r.dataset.k!] = parseFloat(r.value);
+      this.actions.settingsChanged();
+    }));
+    p.querySelector('.reset')!.addEventListener('click', () => this.actions.mode() === 'sandbox'
+      ? this.showSandbox()
+      : this.confirm('NEW GAME?', 'Erases your story progress and the whole floor. You start again at stage 1 with a new random seed.', 'NEW GAME', () => this.actions.resetSave()));
+    p.querySelector('.mode')!.addEventListener('click', () => { this.closeOverlay(); this.showSplash(); });
+    p.querySelector('.ctl')!.addEventListener('click', () => { this.closeOverlay(); this.toggleControls(); });
+    if (this.splashEl) p.querySelectorAll<HTMLElement>('.reset, .mode').forEach((b) => { (b.closest('.setrow') as HTMLElement).style.display = 'none'; });
+    p.querySelector('.x')!.addEventListener('click', () => this.closeOverlay());
+    refresh();
+    this.open('settings', p, false);
+  }
+
+  confirm(title: string, text: string, yes: string, fn: () => void) {
+    const p = h('div', 'panel confirm');
+    p.innerHTML = `<div class="ptitle">${title}</div><p>${text}</p><div class="pfoot"><button class="btn no">CANCEL</button><button class="btn danger yes">${yes}</button></div>`;
+    p.querySelector('.no')!.addEventListener('click', () => this.closeOverlay());
+    p.querySelector('.yes')!.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; fn(); });
+    this.open('confirm', p);
+  }
+
+  showStageComplete(w: World, onContinue: () => void) {
+    const p = h('div', 'panel level');
+    const st = w.stage;
+    const sandbox = w.mode === 'sandbox';
+    let html = `<div class="ptitle big">${sandbox ? 'SANDBOX CLEARED' : `STAGE ${st} COMPLETE`}</div><div class="okline">ALL ${w.levelCount} STREAMS HELD LIVE FOR ${STAGE_HOLD} SECONDS.</div>`;
+    const last = sandbox || st >= LAST_STAGE;
+    if (!last) {
+      const nx = STAGES[st];
+      html += `<div class="sub">NEXT · STAGE ${st + 1} · ${nx.name}</div><ul class="unlocks">
+        <li>A bigger CPU: <b>${nx.hub}×${nx.hub}</b> with <b>${nx.goals.length} goal pins</b>.</li>
+        <li>Glitches can now feed <b>${st + 1} sides</b> each.</li>
+        <li>A fresh board with new glitches. Your factory is cleared; corner unlocks stay.</li></ul>`;
+    } else if (!sandbox) {
+      html += `<div class="sub">STORY COMPLETE</div><p>You finished all ${LAST_STAGE} stages. Keep building here (glitches now have all 4 outputs), or try the <b>Sandbox</b>: pick the CPU size, the glitches and your tools.</p>`;
+    } else {
+      html += `<p>Keep building on this board, or set up a new Sandbox Challenge from the MAIN MENU (Settings).</p>`;
+    }
+    html += `<div class="pfoot">${last && !sandbox ? '<button class="btn sbx">PLAY SANDBOX…</button>' : ''}<button class="btn go">${!last ? `START STAGE ${st + 1} ▸` : 'FREE BUILD ▸'}</button></div>`;
+    p.innerHTML = html;
+    p.querySelector('.go')!.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onContinue(); });
+    p.querySelector('.sbx')?.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onContinue(); this.showSandbox(); });
+    this.open('level', p);
+  }
+
+  /** Sandbox setup: CPU size, wells, tools (all or earn at corners), tool handicaps, negative goals. */
+  showSandbox() {
+    const p = h('div', 'panel sandbox');
+    const c: SandboxConfig = { ...DEFAULT_SANDBOX, disabled: [] };
+    const names: Record<string, string> = {
+      adder: 'Add', multiplier: 'Multiplier', root: 'Root', mirror: 'Mirror', splitter: 'Splitter', merger: 'Merger', router: 'Router',
+      incdec: '+1 / −1', subtractor: 'Subtractor', repeater: 'Repeater', negate: 'Negate', divider: 'Divider', combine: 'Combine', square: 'Square', cube: 'Cube',
+    };
+    p.innerHTML = `
+      <div class="ptitle">SANDBOX CHALLENGE <button class="x" aria-label="Close">✕</button></div>
+      <p class="small">Your own board. Every glitch feeds all 4 sides. Goals are random numbers that need at least one tool. With ALL UNLOCKED the corner goals are hidden; EARN AT CORNERS keeps them. Your story save is kept.</p>
+      ${this.actions.hasSave('sandbox') ? `<div class="setrow"><span>LAST SANDBOX · ${this.actions.hasSave('sandbox')}</span><button class="btn cont">CONTINUE ▸</button></div><div class="sep"></div>` : ''}
+      <div class="setrow"><span>CPU SIZE</span><span><input type="range" min="3" max="8" step="1" value="${c.hub}" class="hub"> <b class="hubv"></b></span></div>
+      <div class="setrow"><span>GLITCHES (1–9, random)</span><span><input type="range" min="8" max="40" step="1" value="${c.wells}" class="wells"> <b class="wellsv"></b></span></div>
+      <div class="setrow"><span>TOOLS</span><span class="seg tools"><button class="btn" data-v="all">ALL UNLOCKED</button><button class="btn" data-v="corners">EARN AT CORNERS</button></span></div>
+      <div class="setrow"><span>NEGATIVE GOALS</span><span class="seg neg"><button class="btn" data-v="false">OFF</button><button class="btn" data-v="true">ON</button></span></div>
+      <div class="setrow"><span>MAX NUMBER</span><span class="seg big"><button class="btn" data-v="false">99</button><button class="btn" data-v="true">999 MODE (HARDER)</button></span></div>
+      <div class="sub">HANDICAPS · TICK TO SWITCH A TOOL OFF</div>
+      <div class="handicaps">${ALL_UNLOCKS.map((id) => `<label><input type="checkbox" data-id="${id}"> ${names[id] ?? id}</label>`).join('')}</div>
+      <div class="setrow"><span>SEED</span><input type="text" class="seedin" placeholder="random" inputmode="numeric"></div>
+      <div class="pfoot"><button class="btn no">CANCEL</button><button class="btn go">START SANDBOX ▸</button></div>`;
+    const sync = () => {
+      (p.querySelector('.hubv') as HTMLElement).textContent = `${c.hub}×${c.hub} · ${4 * (c.hub - 2)} goals`;
+      (p.querySelector('.wellsv') as HTMLElement).textContent = String(c.wells);
+      p.querySelectorAll<HTMLButtonElement>('.tools button').forEach((b) => b.classList.toggle('on', b.dataset.v === c.tools));
+      p.querySelectorAll<HTMLButtonElement>('.neg button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(c.negatives)));
+      p.querySelectorAll<HTMLButtonElement>('.big button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(c.big)));
+    };
+    (p.querySelector('.hub') as HTMLInputElement).addEventListener('input', (e) => { c.hub = parseInt((e.target as HTMLInputElement).value, 10); sync(); });
+    (p.querySelector('.wells') as HTMLInputElement).addEventListener('input', (e) => { c.wells = parseInt((e.target as HTMLInputElement).value, 10); sync(); });
+    p.querySelectorAll<HTMLButtonElement>('.tools button').forEach((b) => b.addEventListener('click', () => { c.tools = b.dataset.v as 'all' | 'corners'; sync(); }));
+    p.querySelectorAll<HTMLButtonElement>('.neg button').forEach((b) => b.addEventListener('click', () => { c.negatives = b.dataset.v === 'true'; sync(); }));
+    p.querySelectorAll<HTMLButtonElement>('.big button').forEach((b) => b.addEventListener('click', () => { c.big = b.dataset.v === 'true'; sync(); }));
+    p.querySelector('.cont')?.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; this.hideSplash(); this.actions.continueSandbox(); });
+    p.querySelector('.x')!.addEventListener('click', () => this.closeOverlay());
+    p.querySelector('.no')!.addEventListener('click', () => this.closeOverlay());
+    p.querySelector('.go')!.addEventListener('click', () => {
+      c.disabled = [...p.querySelectorAll<HTMLInputElement>('.handicaps input:checked')].map((i) => i.dataset.id!);
+      const seedTxt = (p.querySelector('.seedin') as HTMLInputElement).value.trim();
+      const seed = /^\d+$/.test(seedTxt) ? Number(seedTxt) >>> 0 : undefined;
+      this.overlay?.remove(); this.overlay = null; this.overlayKind = '';
+      this.hideSplash();
+      this.actions.playSandbox({ ...c, ...(seed !== undefined ? { seed } : {}) } as SandboxConfig);
+    });
+    sync();
+    this.open('sandbox', p);
+  }
+
+  /** Router filters: three number boxes (left / straight / right). Blank = everything else. */
+  showRouter(w: World, b: Building) {
+    const p = h('div', 'panel router');
+    const lbl = ['LEFT', 'STRAIGHT', 'RIGHT'];
+    p.innerHTML = `
+      <div class="ptitle">ROUTER FILTERS <button class="x" aria-label="Close">✕</button></div>
+      <p class="small">A number goes to the output whose filter matches it. Anything else goes to the blank outputs (taking turns). If nothing fits, the router waits.</p>
+      ${lbl.map((l, i) => `<div class="setrow"><span>${l}</span><input type="text" class="rf" data-i="${i}" value="${b.filters[i] ?? ''}" placeholder="everything else" inputmode="numeric"></div>`).join('')}
+      <div class="pfoot"><button class="btn go">DONE</button></div>`;
+    const apply = () => {
+      p.querySelectorAll<HTMLInputElement>('.rf').forEach((inp) => {
+        const t = inp.value.trim().replace('−', '-');
+        const n = /^-?\d+$/.test(t) ? parseInt(t, 10) : null;
+        w.setFilter(b, Number(inp.dataset.i), n);
+      });
+      this.actions.edited();
+    };
+    p.querySelectorAll<HTMLInputElement>('.rf').forEach((inp) => {
+      inp.addEventListener('change', apply);
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { apply(); this.closeOverlay(); } if (e.key === 'Escape') this.closeOverlay(); });
+    });
+    p.querySelector('.x')!.addEventListener('click', () => { apply(); this.closeOverlay(); });
+    p.querySelector('.go')!.addEventListener('click', () => { apply(); this.closeOverlay(); });
+    this.open('router', p, false);
+    (p.querySelector('.rf') as HTMLInputElement).focus();
+  }
+
+  /** A first-time tip: a big centered panel. It does not pause or block the game. */
+  showTipBox(title: string, html: string, onClose?: () => void) {
+    this.tipEl.innerHTML = `<div class="tiphead">${title}<button class="x" aria-label="Close">✕</button></div><div class="tipbody">${html}</div><div class="tipfoot"><button class="btn go">GOT IT</button></div>`;
+    this.tipEl.style.display = 'block';
+    this.tipEl.classList.remove('pop'); void this.tipEl.offsetWidth; this.tipEl.classList.add('pop');
+    this.actions.sound?.('tip');
+    const close = () => { this.tipEl.style.display = 'none'; onClose?.(); };
+    this.tipEl.querySelector('.x')!.addEventListener('click', close);
+    this.tipEl.querySelector('.go')!.addEventListener('click', close);
+  }
+  hideTipBox() { this.tipEl.style.display = 'none'; }
+  get tipOpen(): boolean { return this.tipEl.style.display !== 'none'; }
+  /** Where the open tip panel sits on screen (the board keeps its arrows out from under it), or null. */
+  tipRect(): { x: number; y: number; w: number; h: number } | null {
+    if (!this.tipOpen) return null;
+    const r = this.tipEl.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  }
+
+  // ================================================================ title screen
+  /** The title screen: NUMBERZ logo, STORY MODE, SANDBOX CHALLENGE, SETTINGS. The game waits behind it. */
+  showSplash() {
+    clearTimeout(this.alertTimer); this.alertEl.style.display = 'none'; // 0.7: a big alert from the last board does not follow you to the title screen
+    if (this.splashEl) return;
+    this.closeOverlay();
+    const el = h('div', 'splash');
+    const story = this.actions.hasSave('story');
+    const locked = !hasAccess();
+    el.innerHTML = `
+      <div class="splashbox">
+        <div class="logo"></div>
+        <div class="logosub">MATH FACTORY // BUILD 0.8</div>
+        ${locked ? `<form class="menu gate" autocomplete="off">
+          <div class="gtitle">ENTER PASSWORD</div>
+          <input class="pw" type="password" aria-label="Password" spellcheck="false">
+          <button class="btn big enter" type="submit">ENTER</button>
+          <div class="pwmsg"></div>
+        </form>` : ''}
+        <div class="menu"${locked ? ' style="display:none"' : ''}>
+          <button class="btn big story">STORY MODE<small>${story ? `CONTINUE · ${story}` : 'NEW GAME · 3 STAGES'}</small></button>
+          ${story ? '<button class="btn newstory">NEW STORY</button>' : ''}
+          <button class="btn big sandbox">SANDBOX CHALLENGE<small>YOUR BOARD · YOUR RULES</small></button>
+          <button class="btn settings">SETTINGS</button>
+        </div>
+        <div class="splashfoot">CLICK TO START · SOUND ON (<kbd>K</kbd> MUTES)</div>
+      </div>`;
+    el.querySelector('.logo')!.appendChild(makeLedLogo());
+    // its own Matrix rain behind the menu
+    const rc = document.createElement('canvas');
+    rc.className = 'splashrain';
+    el.prepend(rc);
+    const rain = new Rain(rc);
+    rain.resize(window.innerWidth, window.innerHeight);
+    let last = performance.now();
+    const rs = { ...this.settings, rain: 'on' as const, rainSpeed: 0.8, rainDensity: 0.75 };
+    const loop = (t: number) => {
+      if (this.splashEl !== el) return;
+      rain.update(Math.min(0.1, (t - last) / 1000), rs);
+      last = t;
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+    const gate = el.querySelector<HTMLFormElement>('.gate');
+    if (gate) {
+      const pw = gate.querySelector<HTMLInputElement>('.pw')!;
+      gate.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (checkPassword(pw.value)) {
+          grantAccess();
+          gate.remove();
+          (el.querySelector('.menu') as HTMLElement).style.display = '';
+          this.actions.sound?.('unlock');
+        } else {
+          (gate.querySelector('.pwmsg') as HTMLElement).textContent = 'WRONG PASSWORD';
+          gate.classList.remove('shake'); void gate.offsetWidth; gate.classList.add('shake');
+          pw.select();
+          this.actions.sound?.('error');
+        }
+      });
+      setTimeout(() => pw.focus(), 50);
+    }
+    el.querySelector('.story')!.addEventListener('click', () => { this.hideSplash(); this.actions.startStory(false); });
+    el.querySelector('.newstory')?.addEventListener('click', () => this.confirm('NEW STORY?', 'Erases your story progress and the whole floor. You start again at stage 1 with a new random seed.', 'NEW STORY', () => { this.hideSplash(); this.actions.startStory(true); }));
+    el.querySelector('.sandbox')!.addEventListener('click', () => this.showSandbox());
+    el.querySelector('.settings')!.addEventListener('click', () => this.toggleSettings());
+    this.root.appendChild(el);
+    this.splashEl = el;
+  }
+  hideSplash() { this.splashEl?.remove(); this.splashEl = null; }
+}
+
+/** The NUMBERZ logo as glowing green LED dots on black (matches refs/logo-ref.png):
+ *  the 5x7 wordmark font, each font pixel drawn as a 2x2 block of round LEDs (strokes two dots thick). */
+function makeLedLogo(): HTMLCanvasElement {
+  const text = 'NUMBERZ', sub = 2, gapCols = 1;
+  const cols = (text.length * (5 + gapCols) - gapCols) * sub, rows = 7 * sub;
+  const lit = (cx: number, cy: number) => {
+    const fx = Math.floor(cx / sub), fy = Math.floor(cy / sub);
+    const ch = Math.floor(fx / (5 + gapCols)), gx = fx % (5 + gapCols);
+    if (gx >= 5) return false;
+    return GLYPHS[text[ch]]?.[fy]?.[gx] === '1';
+  };
+  const dot = Math.max(6, Math.min(9, Math.floor((window.innerWidth * 0.62) / cols)));
+  const pad = 20;
+  const c = document.createElement('canvas');
+  const dpr = (window.devicePixelRatio || 1) * HUD_RES;
+  const W = cols * dot + pad * 2, H = rows * dot + pad * 2;
+  c.width = W * dpr; c.height = H * dpr;
+  c.style.width = `${W}px`; c.style.height = `${H}px`;
+  const g = c.getContext('2d')!;
+  g.scale(dpr, dpr);
+  const r = dot * 0.36;
+  // unlit LEDs first, then the lit ones with glow on top
+  g.fillStyle = 'rgba(0,255,102,0.07)';
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (!lit(x, y)) {
+    g.beginPath(); g.arc(pad + x * dot + dot / 2, pad + y * dot + dot / 2, r, 0, Math.PI * 2); g.fill();
+  }
+  g.shadowColor = '#00ff66'; g.shadowBlur = dot * 1.4;
+  g.fillStyle = '#22ff77';
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (lit(x, y)) {
+    g.beginPath(); g.arc(pad + x * dot + dot / 2, pad + y * dot + dot / 2, r, 0, Math.PI * 2); g.fill();
+  }
+  g.shadowBlur = 0;
+  g.fillStyle = 'rgba(220,255,230,0.55)';
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (lit(x, y)) {
+    g.beginPath(); g.arc(pad + x * dot + dot / 2 - r * 0.3, pad + y * dot + dot / 2 - r * 0.3, r * 0.35, 0, Math.PI * 2); g.fill();
+  }
+  return c;
+}

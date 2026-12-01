@@ -1,0 +1,148 @@
+# NUMBERZ — math factory (local browser build 0.8)
+
+A Shapez-style automation game where the belts carry **numbers**. **Glitches** scattered around the board leak raw,
+unstable streams of numbers (they flicker). Draw circuit-trace belts from them, transform the numbers with tools
+(add, multiply, …: tool-made numbers look steady) and keep the exact numbers the **CPU** in the middle asks for
+flowing into its pins. The CPU only accepts numbers a tool has made.
+Runs in your browser on your own computer. No accounts, no internet needed after install, no server.
+
+## Run it on Windows
+
+You need **Node.js 22 or newer** (check with `node -v` in Command Prompt). Get it from https://nodejs.org if needed.
+
+1. Unzip `numberz-dev.zip` somewhere easy, for example your Desktop.
+2. Open the `app` folder in File Explorer. Click the address bar, type `cmd`, and press **Enter**.
+   A Command Prompt window opens in that folder.
+3. Type `npm install` and press Enter. Wait until it finishes (first time only, about a minute).
+4. Type `npm run dev` and press Enter.
+5. Open **http://localhost:5173** in your browser.
+6. To stop the game server, click the Command Prompt window and press **Ctrl+C**, or just close the window.
+
+Next time, only steps 2, 4 and 5 are needed. If you unzip a newer version into a **new** folder, run `npm install` once again.
+
+The game opens on the **title screen**. It first asks for the password: **Sunday** (capital S; spaces before or after
+are ignored). It's remembered in this browser, so it's asked only once per device. (It's a simple lock on the page
+itself, not real security: anyone who reads the game's code can find it.)
+Then: **STORY MODE** (continue, or start new), **SANDBOX CHALLENGE** and **SETTINGS**.
+Your progress saves automatically in this browser (story and sandbox have separate saves). 0.3 and 0.4 saves keep working
+(0.4 corner progress carries over and gives the new tools of the tiers you finished). 0.5 and 0.6 saves load with
+their board as it was (an unfinished 0.6 Stage 1 keeps its glitches where they were). 0.7 saves load in 0.8 as they were
+(levels you had already finished count as scored; the level you were on starts its score clock when you load).
+Saves from builds 0.1–0.2 can't carry over to the new stages: the game tells you once and starts fresh.
+
+**Sound:** music and effects are made live by the browser (no sound files). They start after your first click.
+**K** mutes; Settings has MUSIC and EFFECTS sliders. **Settings → TEXT & UI SIZE** makes the toolbar, panels,
+tips and board labels bigger (Small / **Normal** (default) / Large; your 0.4 choice keeps its size).
+**G** (or the ▾ button) folds the goals panel to a thin bar; a new game starts with it folded. The **corner unlocks**
+panel has its own ▾ button. Both remember how you left them; folded, the two bars are the same width.
+**↶ UNDO** (top right) or **Ctrl+Z** takes back your last edit; **⌨ CONTROLS** (top right, or in Settings) lists every key.
+
+## How to play (short)
+
+- **Story: 3 stages.** Stage 1 *BOOT UP* (3×3 CPU, 4 levels), stage 2 *TOOL SHOP* (4×4, 8 levels),
+  stage 3 *BELOW ZERO* (5×5, 12 levels). Each level has one goal pin on the CPU edge and one number.
+  The goals and the glitch numbers of each stage are fixed (see `../GOALS.md`); only where the glitches sit changes per game.
+- **Checklist (stacking goals).** Level N opens only while levels 1…N−1 are all **LIVE**. Keep every earlier
+  stream flowing while you build the next one. A stream is live when a chain leads from a glitch to its pin and the
+  right number arrived in the last 8 seconds. When every pin is live, hold it 5 seconds to finish the stage.
+- **Stage 1 starts dark.** Every glitch is a grey **?** except one **0** straight above the CPU, already wrapped in a
+  little "0" drawn out of traces. Continue that 0 stream from its tail down into the glowing top pin: the CPU switches
+  on, the **?** glitches reveal their numbers and each draws its own number as a trace.
+- **Draw-out.** At the start of a new sandbox, story stage 2, story stage 3 (and Stage 1 once the CPU is on) the camera
+  pulls back and every glitch draws its own number out of traces, filled with that number. Any click or key skips it.
+  These are ordinary traces: continue one toward a machine, or remove it with **Shift + right-click**. (A glitch in
+  stage 1 has only one active side, so its digit uses it: continue the digit or delete it.)
+- **Scores and stars (new in 0.8).** Every story level and every sandbox goal is scored the first time its stream
+  goes LIVE, on three things: **time** (game seconds from when the level opened; paused time doesn't count),
+  **parts** (your traces and machines feeding that pin; the traces the game drew for you don't count) and **area**
+  (the width × height of the rectangle around those parts). Each has a **par** worked out from the board. At or
+  under par on any two = ★★, on all three = ★★★, otherwise ★ (a live stream always earns one). A small card shows
+  this run, your best and the par; your bests are kept in this browser (each measure on its own). No online leaderboard.
+  How par is worked out: see DESIGN.md (v0.8).
+- **Raw numbers.** Only stage 1 level 1 takes a number straight from a glitch (the 0). That 0 turns the CPU on,
+  wakes up the corners and unlocks Add. After that the CPU (pins and corners) only takes numbers that went
+  through a tool (Add, Multiplier, Subtractor, Divider, Combine, Root, Mirror, +1/−1, Square, Cube, Negate).
+  Splitters, mergers, routers and the Repeater just move or copy numbers; they don't count as tools.
+- **Corners unlock tools.** The 4 cyan corner ports each have a 3-step ladder, done in order, 5 / 10 / 15 numbers
+  per step. Progress carries over between stages.
+
+| Corner | Step 1 (5) | Step 2 (10) | Step 3 (15) |
+|---|---|---|---|
+| Top-left | any even → Multiplier | any odd → Root | 37 → Mirror |
+| Top-right | 9 → Splitter | 27 → Merger + Router | 73 → +1 / −1 |
+| Bottom-right | 16 → Subtractor | 64 → Repeater ⚡ | −47 → Negate |
+| Bottom-left | 25 → Divider | 81 → Combine | 97 → Square + Cube |
+
+  In a sandbox with ALL UNLOCKED tools the corner goals are hidden.
+
+  Tip: numbers left on a corner's trace from a finished step are refused by the next step and jam that corner.
+  Delete and redraw the trace (or the machine feeding it) to clear them.
+- **Glitches** (numbers 0–9) can feed 1 side in stage 1, 2 sides in stage 2, 3 in stage 3, all 4 in sandbox.
+  The first sides you connect are the active ones; extra sides show a red ✕.
+- **99 is the max:** numbers stop at 99 and −99 (`80 + 30 → 99`, `−60 − 50 → −99`). No wrapping. The game tells you
+  the first time it happens. Sandbox has an optional **999 mode** (numbers stop at ±999).
+  Negative numbers show a minus sign and a dashed ring.
+- Reading a token: **color = size**, **circle ring = even**, **squared ring = odd**, **dashed ring = negative**.
+  Colors run from **deep red** (most negative) through orange to a **faint yellow** at −1; **0 is the only white**
+  (grey while the CPU is off); 1 starts the **greens**, then **blues**, then **purples** for the biggest numbers.
+  Each color covers a tenth of the range (10 numbers in normal play, 100 in 999 mode). Raw numbers straight from a
+  glitch flicker a little; numbers a tool made are steady.
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| Add | adds whichever 2 or 3 sides are connected (A left, B right, C back). Tip: a connected side waits for its number, but if you connect the third trace late, the early two-number sum may already be on its way; delete and redraw the output trace to clear it |
+| Multiplier | A × B |
+| Subtractor | A − B (can go below zero). **T** flips it to B − A. The live sum shows above the chip (e.g. `64 − 3 = 61`) |
+| Divider | A ÷ B rounded down; **T** switches to rounded up. Holds and shows ÷0 when B is 0 |
+| Combine | glues A then B (`1 ‖ 1 → 11`, `4 ‖ 7 → 47`; stops at 99). **T** flips to B then A. Negatives: the sizes are glued, and the result is negative if exactly one input is (`−4 ‖ 7 → −47`) |
+| Root | one number in from the back: the **digital root** — adds up the digits again and again until one digit is left (`99 → 18 → 9`, `47 → 11 → 2`, `−47 → −2`, `0 → 0`). Shown as √ on the chip (it's not a square root) |
+| Mirror | one number in from the back: flips its digits (`37 → 73`, `10 → 1`) |
+| +1 / −1 | one number in from the back: adds or takes away 1 (**T** switches) |
+| Repeater ⚡ | one in, one out: sends every number out twice, as fast as the line ahead takes them (copies, so not a tool) |
+| Square, Cube, Negate | one number in from the back: x², x³, −x |
+| Splitter | one in, out left / right / front in turns (2 or 3 outputs, whichever are connected) |
+| Merger | up to 3 in (left, right, back), one out; every input gets a fair turn |
+| Router | one in, 3 out (left, front, right). Click it with no tool picked to set a number on each output; a blank output takes everything else. Numbers with no matching output wait |
+
+**Keys:** the in-game **⌨ CONTROLS** panel (top right, or Settings → CONTROLS) lists every key, grouped:
+
+| Group | Keys |
+|---|---|
+| Tools | **1**–**0**: Trace, Add, Multiply, Subtract, Divide, Splitter, Merger, Router, Repeater, Mirror · **N** Negate · **B** Combine · **V** +1/−1 · **C** Cube · **X** Square · **Z** Root · **Q** copy the tool under the cursor *exactly* (type, facing, T mode, router filters) · **T** switch a machine's mode · **R** rotate · **Delete** / **Backspace** delete tool |
+| Building | Left drag: draw traces / place · Right click (drag): delete, or on an empty square put the tool down · **Shift** + right click: delete a whole trace line · Click a machine (no tool): select it (a router opens its filters) · **Ctrl+Z** undo (up to 50 steps; also the ↶ UNDO button) · **Ctrl+Y** or **Ctrl+Shift+Z** redo |
+| Camera | **W A S D** / arrows, middle drag (left drag with no tool): pan · wheel, **+** / **−**: zoom · **F** back to the CPU |
+| Other | **Space** pause · **Esc**: drop the tool / deselect → close a panel → open Settings · **G** fold the goals · **K** sound · **H** how to play |
+
+**Undo** covers what you build: placing, deleting (one square, a drag, or a whole line), rotating, T switches,
+Q-copied placements and Clear floor. It only changes the layout: numbers that were on a restored trace don't come
+back, goals and corner progress don't change, and the digits the game draws are never undone. Router filter edits
+in the router panel aren't part of it. A new board (new game, next stage, sandbox) starts a fresh history.
+
+## Sandbox
+
+Open it from the title screen: **SANDBOX CHALLENGE** (Settings → MAIN MENU gets you back there; it's also offered after
+finishing stage 3). You choose: CPU size (3×3 to 8×8), how many glitches (8–40), all tools or earn them at the corners,
+tools to leave out (handicaps), negative goals on/off, **MAX NUMBER 99 or 999 MODE (harder)**, and a seed.
+**CONTINUE** reopens your last sandbox.
+Goals are made from the board's glitches with the tools you left in. Glitches feed all 4 sides.
+A new sandbox opens with the draw-out (every glitch writes its number); click or press a key to skip it.
+
+## Put it online (Railway)
+
+See **DEPLOY-RAILWAY.md** for a step-by-step guide (GitHub upload → Railway → your own domain).
+In short: Railway runs `npm run build` and then `npm start`, which serves the `dist` folder on Railway's `$PORT`
+with the small `serve` package. (`npm start` is for Railway/Linux; on Windows use `npm run preview` to try the built game.)
+When you upload to GitHub, drag in the **`src`, `tests`, `scripts` and `public` folders** as well as the loose files
+(a first try failed because `src` was missing).
+
+## For developers / other AI tools
+
+- Stack: Vite + TypeScript + HTML Canvas 2D. No framework, no backend.
+- Naming: the game says **glitch**; the code and save files still say `well` (same thing).
+- `npm run typecheck` · `npm test` (Vitest unit tests: the 99 / 999 cap, belts, every tool's math incl. the 0.5 tools, T order flips and rounding, the Repeater, Shift + right-click line delete, the story goal check against the tool lineup (`tests/goals.test.ts`), 0.4, 0.5 and 0.6 save migration (Digit Sum → Root; 0.7 keeps older glitch layouts), the 0.7 Stage 1 start (? glitches, the 0 above the CPU and its loop), the draw-out digits (one stroke each, laid on free floor, filled, deletable), the password, the color gradient (±99 and ±999), short tooltips, the 0.6 hotkey map, the Esc order, the 0.8 4 and 7 digits, glitch spacing, undo / redo, the exact Q copy, scoring + bests, the 0.7 → 0.8 save, the digital root incl. negatives, settings, router filters, the raw-number rule, corner unlock ladders, stages and the checklist, glitches, sandbox, saves) ·
+  `npm run build` (static files in `dist/`) · `npm run play-test` (plays stage 1 with corner unlocks on a fixed seed in headless Chrome with real mouse/keyboard input, checks the password gate, the title screen, the Stage 1 ? glitches and the 0 loop, the draw-outs (Stage 1 reveal, stages 2 and 3, a new sandbox mid-animation / finished / skipped, camera easing back), tooltips fitting their text, both panels folding, the color gradient, centered tips with highlights, the RAW-refused alert, UI size, stages 2–3, a negative number, a router + merger crossing, the 3-input merger, select + rotate, the 0.6 hotkeys + toolbar order, Root 99 → 9, Esc → Settings, the help keys, the Delete key, the 0.5 tools (toolbar with the Repeater, Subtractor live equation + T flip, Combine → Mirror → Repeater, Repeater rate), Shift + right-click, the folded goals panel, hidden sandbox corners, the 99 cap notice, the sandbox in 999 mode, the 0.8 items (white glitches, the new 4 and 7 drawing out, equal folded panels, UNDO button + Ctrl+Z / Ctrl+Y, the Controls panel, the results card with stars, the exact Q copy) and a stress test, and writes `r8-*` screenshots (`r8-n13`… are the new 0.8 ones) to `../screenshots`; needs Chrome installed).
+- Code map: `src/game/world.ts` (the simulation, fixed 60 ticks/s), `render.ts` (drawing only), `input.ts`, `undo.ts` (undo / redo history), `score.ts` (time / parts / area, par, stars, bests),
+  `numbers.ts` (cap + color gradient), `drawout.ts` (glitch digit strokes + the draw-out animation), `access.ts` (title-screen password), `audio.ts` (procedural Web Audio music + effects), `src/ui/wordmark.ts` (LED logo font), `sprites.ts` (cached token pictures), `save.ts` (localStorage format),
+  `settings.ts`, `rain.ts`, `src/ui/hud.ts`, `src/game/board.ts` (fixed stage glitches placed by seed, the Stage 1 0 and its loop, sandbox wells + goals), `src/data/stages.json` (stage names, goals, wells, hints, flow window, hold time, well spacing), `src/data/upgrades.json` (corner tool-unlock ladders).

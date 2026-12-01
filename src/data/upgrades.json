@@ -1,0 +1,25 @@
+{
+  "_doc": "Corner unlock ladders (v0.5, approved by Chris Nov 27 2026). Tiers go in order per corner and carry over between stages. Only numbers MADE by a tool count. Typed targets: even, odd. The corners switch on when Stage 1 Level 1 (the raw 0) first flows; that also unlocks the Adder (2 or 3 inputs built in).",
+  "tracks": [
+    { "id": "tl", "corner": "top-left", "name": "TOP-LEFT",
+      "tiers": [
+        { "type": "even", "count": 5, "unlocks": ["multiplier"], "reward": "Multiplier" },
+        { "type": "odd", "count": 10, "unlocks": ["root"], "reward": "Root (99 → 9)" },
+        { "target": 37, "count": 15, "unlocks": ["mirror"], "reward": "Mirror (37 → 73)" } ] },
+    { "id": "tr", "corner": "top-right", "name": "TOP-RIGHT",
+      "tiers": [
+        { "target": 9, "count": 5, "unlocks": ["splitter"], "reward": "Splitter (2 or 3 outputs)" },
+        { "target": 27, "count": 10, "unlocks": ["merger", "router"], "reward": "Merger + Router" },
+        { "target": 73, "count": 15, "unlocks": ["incdec"], "reward": "+1 / −1 (T switches)" } ] },
+    { "id": "br", "corner": "bottom-right", "name": "BOTTOM-RIGHT",
+      "tiers": [
+        { "target": 16, "count": 5, "unlocks": ["subtractor"], "reward": "Subtractor (A − B, T flips)" },
+        { "target": 64, "count": 10, "unlocks": ["repeater"], "reward": "Repeater (double rate)" },
+        { "target": -47, "count": 15, "unlocks": ["negate"], "reward": "Negative converter (× −1)" } ] },
+    { "id": "bl", "corner": "bottom-left", "name": "BOTTOM-LEFT",
+      "tiers": [
+        { "target": 25, "count": 5, "unlocks": ["divider"], "reward": "Divider (round ↓ / ↑)" },
+        { "target": 81, "count": 10, "unlocks": ["combine"], "reward": "Combine (1 ‖ 1 → 11)" },
+        { "target": 97, "count": 15, "unlocks": ["square", "cube"], "reward": "Square + Cube" } ] }
+  ]
+}

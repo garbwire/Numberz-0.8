@@ -1,0 +1,28 @@
+{
+  "name": "numberz",
+  "private": true,
+  "version": "0.8.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "play-test": "node scripts/playtest.mjs",
+    "start": "serve --single --listen $PORT dist"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.1"
+  },
+  "description": "Numberz - a number factory game (local browser MVP, no accounts)",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "serve": "^14.2.8"
+  }
+}

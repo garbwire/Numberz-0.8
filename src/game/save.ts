@@ -1,0 +1,240 @@
+/**
+ * Save and load with localStorage (a small notebook the browser keeps on THIS computer).
+ * No accounts, no server.
+ *
+ * SAVE FORMAT v7 (JSON, build 0.8; v6 = 0.7, v5 = 0.6, v4 = 0.5, v3 = 0.3–0.4 all load and are migrated, see migrateMode()).
+ * v0.8 adds per-level score clocks (ls), scored flags (sc) and a flag on traces the game drew (au: not the player's parts).
+ * v0.7: glitches (wells) are restored from the save's own list (positions + numbers), so a board saved by an older build keeps
+ * its layout even though new Stage 1 boards put the 0 above the CPU. A Stage 1 save made before the CPU was on whose picked
+ * 0-well (zw) is not the 0 gets the two numbers swapped, as the old build promised. Two slots: story ("numberz.save.v3") and sandbox ("numberz.sandbox.v3").
+ * {
+ *   version: 4,
+ *   mode: 'story' | 'sandbox', sandbox?: { hub, wells, tools, disabled, negatives },
+ *   seed,                       // the game's random seed (well positions; sandbox numbers + goals)
+ *   stage, reached, stageComplete, allDone,
+ *   cornersOn, upTier: [4], upCount: [4],   // corner ladders (carry over between stages); unlocks are worked out from these
+ *   pinLast: [ticks ago],       // how long ago each goal pin last got a correct number
+ *   totalDelivered,
+ *   camera: { x, y, scale },
+ *   wells: [ { x, y, o: [active output sides], v: number } ],   (v since 0.4: the 0-well is the one the player picked)
+ *   zw?: [x, y]                 // 0-well picked before the CPU switched on (0.4)
+ *   buildings: [ { t, x, y, d, i?, tok?, a?, b?, c?, o?, m?, f? } ]
+ *      t = type, d = facing, i = belt input side, tok = [value, progress, fromSide, outSide, made],
+ *      a / b / c / o = numbers held in a machine, m = mode (subtractor / combine / divider / incdec), f = router filters,
+ *      r = repeater copies left, mf = repeater made-flags [a, out] (1 = tool-made)
+ * }
+ * Older saves (v1, v2) can't carry over to the new stage plan: the game starts fresh and says so.
+ */
+import { parFor } from './score';
+import type { Camera } from './camera';
+import type { Dir } from './dirs';
+import type { BType, ToolId } from './types';
+import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, type SandboxConfig } from './board';
+import { ALL_UNLOCKS, TOOL_ORDER, TOOL_INFO, World } from './world';
+
+export const SAVE_KEY = 'numberz.save.v3';
+export const SANDBOX_KEY = 'numberz.sandbox.v3';
+export const OLD_KEYS = ['numberz.save.v2', 'numberz.save.v1'];
+const VERSION = 7;
+/** Save versions this build can read (3 = builds 0.3–0.4, 4 = build 0.5; both migrated on load). */
+const READABLE = [3, 4, 5, 6, 7];
+/** Machine / tool ids renamed between builds (0.6: Digit Sum became Root). */
+export const RENAMED: Record<string, string> = { digitsum: 'root' };
+
+type Tok = [number, number, Dir, Dir, number];
+interface SavedBuilding { t: BType; x: number; y: number; d: Dir; i?: Dir; tok?: Tok; a?: number; b?: number; c?: number; o?: number; m?: number; f?: (number | null)[]; r?: number; mf?: [number, number]; au?: 1 }
+interface SaveData {
+  version: number; mode: 'story' | 'sandbox'; sandbox?: SandboxConfig; seed: number; stage: number; reached: number;
+  stageComplete: boolean; allDone: boolean; cornersOn: boolean;
+  pinLast: number[]; upTier: number[]; upCount: number[]; totalDelivered: number;
+  camera: { x: number; y: number; scale: number }; wells: { x: number; y: number; o: Dir[]; v?: number }[]; buildings: SavedBuilding[];
+  ls?: number[]; sc?: number[]; // v0.8: ticks since each level opened; which levels are already scored
+  zw?: [number, number]; // Stage 1 start: the well the player picked as the 0-well (before the CPU switched on)
+}
+
+export function serialize(w: World, cam: Camera): SaveData {
+  const zb = w.zeroWell === null ? undefined : [...w.buildings].find((b) => b.id === w.zeroWell);
+  const zw: [number, number] | undefined = zb ? [zb.x, zb.y] : undefined;
+  const buildings: SavedBuilding[] = [];
+  const wells: SaveData['wells'] = [];
+  for (const b of w.buildings) {
+    if (b.type === 'hub' || b.type === 'sink') continue;
+    if (b.type === 'well') { wells.push({ x: b.x, y: b.y, o: [...b.outs], v: b.value }); continue; }
+    const s: SavedBuilding = { t: b.type, x: b.x, y: b.y, d: b.dir };
+    if (b.type === 'belt') s.i = b.inDir;
+    if (b.token) s.tok = [b.token.v, Math.round(b.token.p * 1000) / 1000, b.token.from, b.token.out, b.token.m ? 1 : 0];
+    if (b.a !== null) s.a = b.a;
+    if (b.b !== null) s.b = b.b;
+    if (b.c !== null) s.c = b.c;
+    if (b.out !== null) s.o = b.out;
+    if (b.mode) s.m = b.mode;
+    if (b.type === 'router') s.f = [...b.filters];
+    if (b.type === 'repeater') { if (b.rep) s.r = b.rep; s.mf = [b.am ? 1 : 0, b.om ? 1 : 0]; }
+    if (b.auto) s.au = 1;
+    buildings.push(s);
+  }
+  return {
+    version: VERSION, mode: w.mode, sandbox: w.sandbox ?? undefined, seed: w.seed, stage: w.stage, reached: w.reached,
+    stageComplete: w.stageComplete, allDone: w.allDone, cornersOn: w.cornersOn,
+    pinLast: w.pinLast.map((t) => Math.min(1e6, w.tick - t)),
+    upTier: [...w.upTier], upCount: [...w.upCount], totalDelivered: w.totalDelivered,
+    camera: { x: cam.x, y: cam.y, scale: cam.scale }, wells, buildings,
+    ls: w.levelStart.map((t) => Math.min(1e7, Math.max(0, w.tick - t))), sc: w.scored.map((x) => (x ? 1 : 0)),
+    ...(zw ? { zw } : {}),
+  };
+}
+
+const TOOL_FOR: Record<string, ToolId> = { ...Object.fromEntries(TOOL_ORDER.map((t) => [TOOL_INFO[t].type, t])), digitsum: 'root' };
+const isInt = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
+const isDir = (n: unknown): n is Dir => isInt(n, 0, 3);
+const isNum = (n: unknown): n is number => isInt(n, -999, 999);
+
+function cleanSandbox(c: unknown): SandboxConfig {
+  const o = (c && typeof c === 'object' ? c : {}) as Partial<SandboxConfig>;
+  return {
+    hub: isInt(o.hub, 3, 8) ? o.hub : DEFAULT_SANDBOX.hub,
+    wells: isInt(o.wells, 4, 40) ? o.wells : DEFAULT_SANDBOX.wells,
+    tools: o.tools === 'corners' ? 'corners' : 'all',
+    disabled: Array.isArray(o.disabled) ? o.disabled.map((x) => (typeof x === 'string' ? RENAMED[x] ?? x : x)).filter((x) => ALL_UNLOCKS.includes(x)) : [], // 0.4 upgrade ids (adder3, subneg, …) are built in now: dropped
+    negatives: o.negatives === true,
+    big: o.big === true,
+  };
+}
+
+/** Rebuild a World from saved data. Throws if the data does not look right. */
+export function deserialize(data: unknown, cam?: Camera): World {
+  const d = data as SaveData;
+  if (!d || typeof d !== 'object' || !READABLE.includes(d.version) || !Array.isArray(d.buildings) || !isInt(d.seed, 0, 0xffffffff)) throw new Error('unknown save format');
+  const old = d.version === 3;
+  let w: World;
+  if (d.mode === 'sandbox') {
+    w = new World(d.seed, 1);
+    w.setupSandbox(cleanSandbox(d.sandbox));
+  } else {
+    w = new World(d.seed, isInt(d.stage, 1, LAST_STAGE) ? d.stage : 1);
+  }
+  w.clearFloor(); // the save holds everything that was on the floor (a fresh Stage 1 board starts with the 0's trace)
+  const n = w.goals.length;
+  w.reached = isInt(d.reached, 0, n - 1) ? d.reached : 0;
+  w.stageComplete = d.stageComplete === true;
+  w.allDone = d.allDone === true;
+  w.cornersOn = w.cornersOn || d.cornersOn === true;
+  w.totalDelivered = isInt(d.totalDelivered, 0, 1e9) ? d.totalDelivered : 0;
+  for (let k = 0; k < 4; k++) {
+    if (Array.isArray(d.upTier) && isInt(d.upTier[k], 0, 3)) w.upTier[k] = d.upTier[k];
+    if (Array.isArray(d.upCount) && isInt(d.upCount[k], 0, 999)) w.upCount[k] = d.upCount[k];
+  }
+  w.refreshUnlocks();
+  if (Array.isArray(d.pinLast)) d.pinLast.forEach((ago, i) => { if (i < n && Number.isFinite(ago)) w.pinLast[i] = w.tick - ago; });
+  const own = Array.isArray(d.wells) && d.wells.length > 0 && d.wells.every((s) => s && isInt(s.x, -1000, 1000) && isInt(s.y, -1000, 1000) && isInt(s.v, 0, 9));
+  if (own) {
+    // the save's own glitch layout (0.7 moved the Stage 1 0; older saves keep the board they were played on)
+    w.clearWells();
+    for (const s of d.wells) if (w.canPlace(s.x, s.y)) { const wb = w.addWell(s.x, s.y, s.v!); if (Array.isArray(s.o)) wb.outs = s.o.filter(isDir); }
+  } else if (Array.isArray(d.wells)) for (const s of d.wells) {
+    const wb = w.get(s?.x, s?.y);
+    if (wb && wb.type === 'well' && Array.isArray(s.o)) wb.outs = s.o.filter(isDir);
+    if (wb && wb.type === 'well' && isInt(s.v, 0, 9)) wb.value = s.v; // the player's pick of 0-well swaps two numbers
+  }
+  if (Array.isArray(d.zw)) { const zb = w.get(d.zw[0], d.zw[1]); if (zb?.type === 'well') w.zeroWell = zb.id; }
+  if (w.wellsHidden && w.zeroWell !== null) {
+    // 0.4–0.6 Stage 1: every well poured an "off" 0 and the one traced to pin L1 became the 0. In 0.7 only the real 0
+    // pours before the CPU is on, so make the player's pick the 0 now (swap numbers with the old 0).
+    const zb = [...w.buildings].find((b) => b.id === w.zeroWell);
+    const zero = [...w.buildings].find((b) => b.type === 'well' && b.value === 0);
+    if (zb && zero && zb !== zero) { zero.value = zb.value; zb.value = 0; }
+  }
+  for (const s of d.buildings) {
+    if (!s || !isInt(s.x, -1000, 1000) || !isInt(s.y, -1000, 1000) || !isDir(s.d)) continue;
+    const tool = TOOL_FOR[s.t];
+    if (!tool) continue;
+    const b = w.place(tool, s.x, s.y, s.d, isDir(s.i) ? s.i : undefined, true);
+    if (!b) continue;
+    if (Array.isArray(s.tok) && isNum(s.tok[0]) && isDir(s.tok[2]) && isDir(s.tok[3])) {
+      b.token = { v: s.tok[0], p: Math.min(1, Math.max(0, Number(s.tok[1]) || 0)), from: s.tok[2], out: s.tok[3], px: NaN, py: NaN, m: s.tok[4] === 1 };
+    }
+    if (isNum(s.a)) b.a = s.a;
+    if (isNum(s.b)) b.b = s.b;
+    if (isNum(s.c)) b.c = s.c;
+    if (isNum(s.o)) b.out = s.o;
+    if (isInt(s.m, 0, 2)) b.mode = old ? migrateMode(b.type, s.m) : w.modeOf({ type: b.type, mode: s.m });
+    if (b.type === 'repeater') { if (isInt(s.r, 0, 2)) b.rep = s.r; if (Array.isArray(s.mf)) { b.am = s.mf[0] === 1; b.om = s.mf[1] === 1; } }
+    if (Array.isArray(s.f)) for (let i = 0; i < 3; i++) b.filters[i] = isNum(s.f[i]) ? s.f[i] : null;
+    if (s.au === 1) b.auto = true;
+  }
+  for (let i = 0; i < n; i++) w.liveNow[i] = w.isLive(i);
+  // v0.8 scores: when each open level started and which are scored. Older saves: levels already done count as scored
+  // (they were finished before scoring existed) and the open level's clock starts now.
+  for (let i = 0; i <= w.reached && i < n; i++) {
+    w.levelStart[i] = Array.isArray(d.ls) && isInt(d.ls[i], 0, 1e7) ? w.tick - d.ls[i] : w.tick;
+    w.levelPar[i] = parFor(w, i);
+    w.scored[i] = Array.isArray(d.sc) ? d.sc[i] === 1 : (i < w.reached || w.liveNow[i] || w.allDone);
+  }
+  if (cam && d.camera && Number.isFinite(d.camera.x) && Number.isFinite(d.camera.y) && Number.isFinite(d.camera.scale)) {
+    cam.x = d.camera.x; cam.y = d.camera.y; cam.scale = d.camera.scale;
+    cam.zoomAt(0, 0, 1);
+  }
+  void STAGES;
+  return w;
+}
+
+/**
+ * 0.4 machine modes → 0.5 modes.
+ *  Subtractor: 0.4 had 0 = bigger − smaller and 1 = A − B. 0.5 has 0 = A − B and 1 = B − A (T flips). Both old modes
+ *  become A − B (the old safe mode has no exact match; a negative result is now possible, T flips it).
+ *  Divider: 0.4 had 0 = clean only, 1 = round down, 2 = round up. 0.5 has 0 = round down, 1 = round up.
+ * Corner progress needs no mapping: every corner keeps the same targets (EVEN/ODD/37, 9/27/73, 16/64/−47, 25/81/97);
+ * only what each tier unlocks changed, and unlocks are worked out from the tiers on load.
+ */
+export function migrateMode(type: BType, m: number): number {
+  if (type === 'divider') return m === 2 ? 1 : 0;
+  return 0;
+}
+
+/** A quick look at a save without loading it (title screen labels). */
+export function peekSave(mode: 'story' | 'sandbox'): { stage: number; reached: number; allDone: boolean; hub: number } | null {
+  try {
+    const raw = localStorage.getItem(slotKey(mode));
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    if (!d || !READABLE.includes(d.version)) return null;
+    return { stage: Number(d.stage) || 1, reached: Number(d.reached) || 0, allDone: d.allDone === true, hub: Number(d.sandbox?.hub) || 4 };
+  } catch { return null; }
+}
+
+const slotKey = (mode: 'story' | 'sandbox') => (mode === 'sandbox' ? SANDBOX_KEY : SAVE_KEY);
+
+export function saveGame(w: World, cam: Camera): boolean {
+  try { localStorage.setItem(slotKey(w.mode), JSON.stringify(serialize(w, cam))); return true; } catch { return false; }
+}
+
+export function loadGame(cam: Camera, mode: 'story' | 'sandbox' = 'story'): World | null {
+  try {
+    const raw = localStorage.getItem(slotKey(mode));
+    if (!raw) return null;
+    return deserialize(JSON.parse(raw), cam);
+  } catch (e) {
+    console.warn('Numberz: could not read the save, starting a new game.', e);
+    return null;
+  }
+}
+
+/** Was there a save from an older build (v1/v2)? It can't be loaded; the caller says so and it is removed. */
+export function takeOldSave(): boolean {
+  try {
+    let found = false;
+    for (const k of OLD_KEYS) if (localStorage.getItem(k) !== null) { found = true; localStorage.removeItem(k); }
+    return found;
+  } catch { return false; }
+}
+
+/** Which mode was played last (so a reload reopens it). */
+export const MODE_KEY = 'numberz.mode.v3';
+export function lastMode(): 'story' | 'sandbox' {
+  try { return localStorage.getItem(MODE_KEY) === 'sandbox' ? 'sandbox' : 'story'; } catch { return 'story'; }
+}
+export function setLastMode(m: 'story' | 'sandbox') { try { localStorage.setItem(MODE_KEY, m); } catch { /* ignore */ } }
+
+export function clearSave(mode: 'story' | 'sandbox' = 'story') {
+  try { localStorage.removeItem(slotKey(mode)); } catch { /* ignore */ }
+}
