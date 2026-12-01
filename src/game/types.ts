@@ -2,20 +2,21 @@ import type { Dir } from './dirs';
 
 /** Everything that can sit on the floor. */
 export type BType =
-  | 'belt' | 'merger' | 'splitter' | 'router' | 'well' | 'hub'
+  | 'belt' | 'splitter' | 'well' | 'hub'
+  | 'wormin' | 'wormout'                                           // v0.9 wormhole: entrance (takes numbers in its back) and exit (sends them on in front)
   | 'adder' | 'multiplier' | 'subtractor' | 'divider' | 'combine'   // two inputs: A (left) and B (right), output in front (Adder: + C on the back)
   | 'square' | 'cube' | 'negate' | 'root' | 'mirror' | 'incdec' // converters: one input on the back, output in front
   | 'repeater'                                                       // one in the back, each number sent out twice (v0.5)
   | 'sink';                                              // TESTS ONLY (not a tool): swallows numbers and counts them in `value`
 
 /** What the player can pick from the toolbar. Wells are NOT placeable: the board generates them. */
-export type ToolId = 'belt' | 'adder' | 'multiplier' | 'root' | 'mirror' | 'splitter' | 'merger' | 'router' | 'incdec'
+export type ToolId = 'belt' | 'adder' | 'multiplier' | 'root' | 'mirror' | 'splitter' | 'wormhole' | 'incdec'
   | 'subtractor' | 'repeater' | 'negate' | 'divider' | 'combine' | 'square' | 'cube';
 
 /**
  * A number riding on a trace.
  * `p` is progress across its tile: 0 = entry edge, 0.5 = tile center, 1 = exit edge.
- * `from` is the side of the tile it came in through. `out` is used by splitters and routers.
+ * `from` is the side of the tile it came in through. `out` is used by splitters.
  * `px/py` remember where it was drawn at the start of the tick so drawing can glide smoothly.
  */
 export interface Token {
@@ -40,7 +41,7 @@ export interface Building {
   size: number;         // 1 for everything except the CPU hub
   dir: Dir;             // facing = the output side (belts: where tokens leave)
   inDir: Dir;           // belts only: the side tokens come in from
-  token: Token | null;  // belts, mergers, splitters, routers: one slot
+  token: Token | null;  // belts, splitters, wormhole ends: one slot
   a: number | null;     // machine input A (left pin) / converter input (back)
   b: number | null;     // machine input B (right pin)
   c: number | null;     // Adder: optional third input on the back
@@ -48,17 +49,14 @@ export interface Building {
   timer: number;        // seconds of work done toward the next craft / well token
   value: number;        // wells: the number they pour out
   outs: Dir[];          // wells: active output sides (in the order they were connected)
-  rr: number;           // wells / routers: round-robin pointer
+  rr: number;           // wells: round-robin pointer
   toggle: number;       // splitter: index of the output that goes next
   mode: number;         // subtractor / combine: 0 = A op B, 1 = B op A (T flips). divider: 0 round down, 1 round up. incdec: 0 = +1, 1 = −1
-  filters: (number | null)[]; // router: [left, straight, right]; null = "everything else"
   blocked: boolean;     // divider: dividing by 0 (holds its inputs and shows ÷0 until fixed)
   rep: number;          // repeater: copies of `out` still to send (2 per number)
   am: boolean;          // repeater: the number waiting in `a` was tool-made (the repeater only copies, it is not a tool)
   om: boolean;          // repeater: the number in `out` was tool-made
-  lastSide: number;     // merger: side that went last (for alternating)
   waitMask: number;     // (unused since v0.4, kept for old code paths)
-  wt: number[];         // merger: tick of the last time each side tried to hand in a number (round-robin fairness)
   stamp: number;        // tick number of the last update (update-order bookkeeping)
   tint: string | null;  // belts: a hint of the color of the last number that passed
   last: MachineOp | null;

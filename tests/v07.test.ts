@@ -216,7 +216,7 @@ describe('= = = in the game: hotkey wiring', () => {
     const calls: string[] = [];
     const hooks: InputHooks = {
       onEdit: () => {}, onDenied: () => {}, togglePause: () => {}, toggleHelp: () => {}, closeOverlays: () => true, isModalOpen: () => false,
-      openRouter: () => {}, onMode: () => {}, openCalc: () => calls.push('calc'),
+      onMode: () => {}, openCalc: () => calls.push('calc'),
     };
     const cam = new Camera();
     const input = new Input({ addEventListener: () => {} } as unknown as HTMLCanvasElement, cam, () => w, hooks);

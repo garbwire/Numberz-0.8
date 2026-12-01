@@ -16,7 +16,6 @@ import { ALL_UNLOCKS, FLOW_WINDOW, STAGE_HOLD, TICK_HZ, TOOL_INFO, TOOL_ORDER, U
 import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, type SandboxConfig } from '../game/board';
 import { STATE_COLOR, fmt } from '../game/render';
 import { lockSentence, lockText } from '../game/input';
-import type { Building } from '../game/types';
 import { makeWordmark, GLYPHS } from './wordmark';
 import { Rain } from '../game/rain';
 import { fmtTime, type BestResult, type LevelScore } from '../game/score';
@@ -130,7 +129,7 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'MATH FACTORY // BUILD 0.8'));
+    brand.appendChild(h('div', 'sub', 'MATH FACTORY // BUILD 0.9'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
@@ -397,18 +396,18 @@ export class Hud {
   }
 
   // ================================================================ overlays
-  get modalOpen(): boolean { return !!this.splashEl || (!!this.overlay && this.overlayKind !== 'settings' && this.overlayKind !== 'router'); }
+  get modalOpen(): boolean { return !!this.splashEl || (!!this.overlay && this.overlayKind !== 'settings'); }
   get splashOpen(): boolean { return !!this.splashEl; }
   get overlayName(): string { return this.overlayKind; }
   get anyOverlay(): boolean { return !!this.overlay; }
   /** For Esc (see escAction in input.ts). */
   escInfo() {
     return { splash: !!this.splashEl, level: this.overlayKind === 'level', modal: this.modalOpen && !this.splashEl && this.overlayKind !== 'level',
-      panel: this.overlayKind === 'settings' || this.overlayKind === 'router' || this.tipOpen };
+      panel: this.overlayKind === 'settings' || this.tipOpen };
   }
-  /** Esc: close Settings / the router panel, else the tip (as if GOT IT was pressed). */
+  /** Esc: close Settings, else the tip (as if GOT IT was pressed). */
   closePanel() {
-    if (this.overlayKind === 'settings' || this.overlayKind === 'router') { this.closeOverlay(); return; }
+    if (this.overlayKind === 'settings') { this.closeOverlay(); return; }
     if (this.tipOpen) (this.tipEl.querySelector('.go') as HTMLButtonElement | null)?.click();
   }
   openSettings() { if (this.overlayKind !== 'settings') this.toggleSettings(); }
@@ -483,7 +482,7 @@ export class Hud {
         <li><b>Corners</b> unlock tools: feed a corner its number 5 / 10 / 15 times per tier, in order.</li>
         <li><b>99 is the max</b> (and −99 the lowest). Sandbox has a 999 mode.</li>
         <li><b>Checklist:</b> level N opens while levels 1…N−1 are <b style="color:#00ff66">LIVE</b> (number arrived in the last ${FLOW_WINDOW} s). Hold all live ${STAGE_HOLD} s to finish the stage.</li>
-        <li><b>Wrong numbers</b> are refused and back up. A <b>Router</b> sorts by value; a <b>Merger</b> joins lines.</li>
+        <li><b>Wrong numbers</b> are refused and back up. A <b>Wormhole</b> hops a stream up to 4 squares ahead, over other streams.</li>
       </ol>
       <div class="cols">
         <div>
@@ -523,10 +522,10 @@ export class Hud {
       <div class="cgrid">
         <div><div class="sub">TOOLS</div><table class="keys">
           ${row(kb('1', '2', '3', '4', '5'), '1 Trace · 2 Add · 3 Multiply · 4 Subtract · 5 Divide')}
-          ${row(kb('6', '7', '8', '9', '0'), '6 Splitter · 7 Merger · 8 Router · 9 Repeater · 0 Mirror')}
-          ${row(kb('N', 'B', 'V'), 'N Negate · B Combine · V +1 / −1')}
-          ${row(kb('C', 'X', 'Z'), 'C Cube · X Square · Z Root')}
-          ${row(kb('Q'), 'Copy the tool under the cursor exactly: type, facing, T mode, router filters')}
+          ${row(kb('6', '7', '8', '9', '0'), '6 Splitter · 7 Wormhole · 8 Combine · 9 Repeater · 0 Mirror')}
+          ${row(kb('N', 'B', 'V'), 'N Negate · B +1 / −1 · V Root')}
+          ${row(kb('C', 'X'), 'C Cube · X Square')}
+          ${row(kb('Q'), 'Copy the tool under the cursor exactly: type, facing, T mode (on a wormhole: the Wormhole, same facing)')}
           ${row(kb('T'), 'Switch a machine: Subtract / Combine order · Divide round ↓ / ↑ · +1 / −1 (hovered, selected, or the one you hold)')}
           ${row(kb('R'), 'Rotate the tool you hold, the selected machine, or the one under the cursor')}
           ${row(`${kb('Delete')} / ${kb('Backspace')}`, 'Delete tool on / off')}
@@ -535,7 +534,8 @@ export class Hud {
           ${row('Left drag', 'Draw traces (start on a glitch or machine to pull from it) · place machines')}
           ${row('Right click / drag', 'Delete · on an empty square: put the tool down')}
           ${row(`${kb('Shift')} + right click`, 'Delete a whole trace line (stops at machines, glitches and the CPU)')}
-          ${row('Click a machine', 'Select it (no tool held) · a router also opens its filters')}
+          ${row('Wormhole (7)', 'Click the entrance, then a lit square 1–4 ahead for the exit · Esc / right click cancels · deleting one end deletes both')}
+          ${row('Click a machine', 'Select it (no tool held)')}
           ${row(`${kb('Ctrl')} + ${kb('Z')}`, 'Undo the last edit (also the ↶ UNDO button) · up to 50 steps')}
           ${row(`${kb('Ctrl')} + ${kb('Y')}`, `Redo (or ${kb('Ctrl')} + ${kb('Shift')} + ${kb('Z')})`)}
         </table></div>
@@ -679,7 +679,7 @@ export class Hud {
     const p = h('div', 'panel sandbox');
     const c: SandboxConfig = { ...DEFAULT_SANDBOX, disabled: [] };
     const names: Record<string, string> = {
-      adder: 'Add', multiplier: 'Multiplier', root: 'Root', mirror: 'Mirror', splitter: 'Splitter', merger: 'Merger', router: 'Router',
+      adder: 'Add', multiplier: 'Multiplier', root: 'Root', mirror: 'Mirror', splitter: 'Splitter', wormhole: 'Wormhole',
       incdec: '+1 / −1', subtractor: 'Subtractor', repeater: 'Repeater', negate: 'Negate', divider: 'Divider', combine: 'Combine', square: 'Square', cube: 'Cube',
     };
     p.innerHTML = `
@@ -722,33 +722,6 @@ export class Hud {
     this.open('sandbox', p);
   }
 
-  /** Router filters: three number boxes (left / straight / right). Blank = everything else. */
-  showRouter(w: World, b: Building) {
-    const p = h('div', 'panel router');
-    const lbl = ['LEFT', 'STRAIGHT', 'RIGHT'];
-    p.innerHTML = `
-      <div class="ptitle">ROUTER FILTERS <button class="x" aria-label="Close">✕</button></div>
-      <p class="small">A number goes to the output whose filter matches it. Anything else goes to the blank outputs (taking turns). If nothing fits, the router waits.</p>
-      ${lbl.map((l, i) => `<div class="setrow"><span>${l}</span><input type="text" class="rf" data-i="${i}" value="${b.filters[i] ?? ''}" placeholder="everything else" inputmode="numeric"></div>`).join('')}
-      <div class="pfoot"><button class="btn go">DONE</button></div>`;
-    const apply = () => {
-      p.querySelectorAll<HTMLInputElement>('.rf').forEach((inp) => {
-        const t = inp.value.trim().replace('−', '-');
-        const n = /^-?\d+$/.test(t) ? parseInt(t, 10) : null;
-        w.setFilter(b, Number(inp.dataset.i), n);
-      });
-      this.actions.edited();
-    };
-    p.querySelectorAll<HTMLInputElement>('.rf').forEach((inp) => {
-      inp.addEventListener('change', apply);
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { apply(); this.closeOverlay(); } if (e.key === 'Escape') this.closeOverlay(); });
-    });
-    p.querySelector('.x')!.addEventListener('click', () => { apply(); this.closeOverlay(); });
-    p.querySelector('.go')!.addEventListener('click', () => { apply(); this.closeOverlay(); });
-    this.open('router', p, false);
-    (p.querySelector('.rf') as HTMLInputElement).focus();
-  }
-
   /** A first-time tip: a big centered panel. It does not pause or block the game. */
   showTipBox(title: string, html: string, onClose?: () => void) {
     this.tipEl.innerHTML = `<div class="tiphead">${title}<button class="x" aria-label="Close">✕</button></div><div class="tipbody">${html}</div><div class="tipfoot"><button class="btn go">GOT IT</button></div>`;
@@ -780,7 +753,7 @@ export class Hud {
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">MATH FACTORY // BUILD 0.8</div>
+        <div class="logosub">MATH FACTORY // BUILD 0.9</div>
         ${locked ? `<form class="menu gate" autocomplete="off">
           <div class="gtitle">ENTER PASSWORD</div>
           <input class="pw" type="password" aria-label="Password" spellcheck="false">

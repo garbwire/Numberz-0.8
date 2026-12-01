@@ -2,7 +2,7 @@
  * Undo / redo (v0.8). Ctrl+Z (or the UNDO button) takes back the player's last edit: a trace drag, placing, deleting,
  * Shift + right-click line delete, rotate (R), a T switch, or Clear floor. Ctrl+Y / Ctrl+Shift+Z redoes it.
  *
- * Only the BOARD LAYOUT is undone (what sits on each square, its facing, its T mode and router filters). Goals, corner
+ * Only the BOARD LAYOUT is undone (what sits on each square, its facing and its T mode; v0.9: both ends of a wormhole). Goals, corner
  * progress, unlocks and the clock are never touched: the streams simply react to the layout like after any edit.
  * Numbers riding on a removed-then-restored square are not brought back.
  *
@@ -17,7 +17,7 @@ import { TOOL_INFO, TOOL_ORDER, type World } from './world';
 export const UNDO_LIMIT = 50;
 type State = string | null; // JSON of the square's layout, or null = empty
 
-interface Saved { t: string; d: Dir; i?: Dir; m?: number; f?: (number | null)[]; a?: 1 }
+interface Saved { t: string; d: Dir; i?: Dir; m?: number; a?: 1 }
 interface Change { x: number; y: number; before: State; after: State }
 
 const TOOL_FOR: Record<string, ToolId> = Object.fromEntries(TOOL_ORDER.map((t) => [TOOL_INFO[t].type, t]));
@@ -29,7 +29,6 @@ export function stateOf(b: Building | undefined): State {
   const s: Saved = { t: b.type, d: b.dir };
   if (b.type === 'belt') s.i = b.inDir;
   if (b.mode) s.m = b.mode;
-  if (b.type === 'router') s.f = [...b.filters];
   if (b.auto) s.a = 1; // a game-drawn digit trace stays game-drawn when Clear floor is undone
   return JSON.stringify(s);
 }
@@ -51,6 +50,7 @@ function apply(w: World, x: number, y: number, state: State) {
   if (b) { b.dir = s.d; if (s.i !== undefined) b.inDir = s.i; }
   else {
     if (cur) w.removeBuilding(cur);
+    if (s.t === 'wormout') { b = w.placeWormExit(x, y, s.d); if (!b) return; b.mode = 0; b.blocked = false; return; }
     const tool = TOOL_FOR[s.t];
     if (!tool) return;
     b = w.place(tool, x, y, s.d, s.i, true);
@@ -59,7 +59,6 @@ function apply(w: World, x: number, y: number, state: State) {
   b.mode = s.m ?? 0;
   b.blocked = false;
   if (s.a) b.auto = true; else delete b.auto;
-  if (s.f && b.type === 'router') b.filters = [...s.f];
 }
 
 export class UndoHistory {
@@ -108,6 +107,18 @@ export class UndoHistory {
     for (const c of step) if (stateOf(w.get(c.x, c.y)) === c.after) { apply(w, c.x, c.y, c.before); n++; }
     this.undone.push(step);
     return n || 1;
+  }
+  /**
+   * v0.9: a half-built wormhole was cancelled. If the last step is exactly that lone entrance being placed at (x,y),
+   * take it back and forget it (no redo). Returns false if the last step is something else.
+   */
+  discardLast(w: World, x: number, y: number): boolean {
+    this.sync(w);
+    const step = this.done[this.done.length - 1];
+    if (!step || step.length !== 1 || step[0].x !== x || step[0].y !== y || step[0].before !== null) return false;
+    this.undo(w);
+    this.undone.pop();
+    return true;
   }
   redo(w: World): number {
     this.sync(w);

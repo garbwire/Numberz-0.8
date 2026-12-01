@@ -27,6 +27,8 @@ export interface ViewState {
   selected?: Building | null;         // the machine picked with a left click (R rotates it)
   hl?: Highlight | null;              // what the current tip points at (pulsing glow)
   avoid?: { x: number; y: number; w: number; h: number } | null; // screen box to keep the nearest-well arrow out of (the open tip panel)
+  wormPending?: { x: number; y: number; dir: Dir } | null; // v0.9: a wormhole entrance waiting for its exit
+  wormReach?: [number, number][];                          // v0.9: squares where that exit may go (lit)
 }
 
 /** Board spots a tip points at. */
@@ -39,6 +41,8 @@ const GREEN = '#00ff66';
 const TRACE = '#19e070';
 /** v0.8: glitch tiles are white (Chris: they should stand out from the streams). */
 export const GLITCH_WHITE = '#ffffff';
+/** v0.9: wormholes (entrance and exit) are violet. */
+export const WORM_COLOR = '#c77dff';
 const CHIP_FILL = 'rgba(2,14,8,0.94)';
 const sprites = new SpriteCache();
 
@@ -66,6 +70,38 @@ export function render(g: CanvasRenderingContext2D, cam: Camera, w: World, v: Vi
     if (b.type === 'belt') continue;
     if (b.type === 'hub') drawHub(g, cam, w, b, v);
     else drawComponent(g, cam, w, b, v, 1);
+  }
+
+  // ---- v0.9: each wormhole's link: a faint dotted arc from entrance to exit (over whatever it hops)
+  for (const b of vis) if (b.type === 'wormin') {
+    const e = w.wormExitOf(b);
+    if (!e) continue;
+    const [ax, ay] = cam.worldToScreen(b.x + 0.5, b.y + 0.5), [bx, by] = cam.worldToScreen(e.x + 0.5, e.y + 0.5);
+    g.save();
+    g.strokeStyle = WORM_COLOR; g.globalAlpha = 0.45 + 0.15 * Math.sin(v.time * 4); g.lineWidth = Math.max(1, s * 0.035);
+    g.setLineDash([s * 0.08, s * 0.12]); g.lineDashOffset = -v.time * s * 0.8;
+    const mx = (ax + bx) / 2 + (DX[leftOf(b.dir)]) * s * 0.35, my = (ay + by) / 2 + (DY[leftOf(b.dir)]) * s * 0.35;
+    g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(mx, my, bx, by); g.stroke();
+    g.restore();
+  }
+  // ---- v0.9: placing a wormhole exit: the reachable squares pulse
+  if (v.wormPending && v.wormReach) {
+    g.save();
+    const pulse = 0.55 + 0.35 * Math.sin(v.time * 6);
+    for (const [x, y] of v.wormReach) {
+      const [x0, y0] = cam.worldToScreen(x, y);
+      g.fillStyle = hexA(WORM_COLOR, 0.18 * pulse + 0.06); g.fillRect(x0 + 2, y0 + 2, s - 4, s - 4);
+      g.strokeStyle = WORM_COLOR; g.globalAlpha = pulse; g.lineWidth = Math.max(1.5, s * 0.05);
+      g.setLineDash([s * 0.16, s * 0.08]); g.strokeRect(x0 + 2, y0 + 2, s - 4, s - 4); g.setLineDash([]); g.globalAlpha = 1;
+    }
+    const p = v.wormPending;
+    const [px0, py0] = cam.worldToScreen(p.x, p.y);
+    g.strokeStyle = WORM_COLOR; g.lineWidth = Math.max(2, s * 0.06); g.strokeRect(px0 + 1, py0 + 1, s - 2, s - 2);
+    if (s >= 20) {
+      g.font = `700 ${Math.max(MIN_LABEL * (v.ui ?? 1), s * 0.14)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillStyle = WORM_COLOR;
+      g.fillText(v.wormReach.length ? 'PICK THE EXIT' : 'NO ROOM AHEAD', px0 + s / 2, py0 - 3);
+    }
+    g.restore();
   }
 
   // ---- tokens (sprites)
@@ -305,11 +341,11 @@ function drawTraces(g: CanvasRenderingContext2D, cam: Camera, w: World, vis: Bui
 const TYPE_COLOR: Record<string, string> = {
   well: '#00ff66', adder: '#5dffa0', multiplier: '#62e6ff', subtractor: '#ffd84a', divider: '#ff9f5a', combine: '#b9a7ff',
   square: '#c58bff', cube: '#ff7ad9', negate: '#ff5c8a', root: '#a6ff4d', mirror: '#4dd2ff', incdec: '#ffe066',
-  repeater: '#fff27a', splitter: '#9dffc9', merger: '#9dffc9', router: '#40f7ff',
+  repeater: '#fff27a', splitter: '#9dffc9', wormin: WORM_COLOR, wormout: WORM_COLOR,
 };
 
 /** The fields drawComponent reads (a ghost for the cursor fills these in too). */
-export type Drawable = Pick<Building, 'type' | 'x' | 'y' | 'dir' | 'a' | 'b' | 'c' | 'out' | 'timer' | 'value' | 'flash' | 'outs' | 'mode' | 'filters' | 'blocked'>;
+export type Drawable = Pick<Building, 'type' | 'x' | 'y' | 'dir' | 'a' | 'b' | 'c' | 'out' | 'timer' | 'value' | 'flash' | 'outs' | 'mode' | 'blocked'>;
 
 /** Draw one 1x1 component. `ghost` = alpha for previews. Works for real and ghost buildings. */
 export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World, b: Drawable, v: ViewState, ghost: number, bad = false) {
@@ -501,12 +537,9 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       arrowOut(f, col);
       break;
     }
-    case 'splitter':
-    case 'merger': {
+    case 'splitter': {
       const back = opposite(f), L = leftOf(f), R = rightOf(f);
-      const front3 = b.type === 'splitter'; // 2 or 3 outputs, built in (v0.5)
-      if (b.type === 'splitter') { lead(back, col); lead(L, col); lead(R, col); if (front3) lead(f, col); }
-      else { lead(back, col); lead(L, col); lead(R, col); lead(f, col); }
+      lead(back, col); lead(L, col); lead(R, col); lead(f, col); // 2 or 3 outputs, built in (v0.5)
       g.beginPath();
       g.roundRect(cx - s * 0.3, cy - s * 0.3, s * 0.6, s * 0.6, s * 0.08);
       g.fillStyle = CHIP_FILL; g.fill();
@@ -514,45 +547,47 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       g.strokeStyle = col; g.lineWidth = Math.max(1, s * 0.04);
       g.beginPath();
       const P = (d: Dir, k: number): [number, number] => [cx + DX[d] * s * k, cy + DY[d] * s * k];
-      if (b.type === 'splitter') {
-        g.moveTo(...P(back, 0.2)); g.lineTo(cx, cy); g.lineTo(...P(L, 0.2));
-        g.moveTo(cx, cy); g.lineTo(...P(R, 0.2));
-        if (front3) { g.moveTo(cx, cy); g.lineTo(...P(f, 0.2)); }
-        g.stroke();
-        arrowOut(L, col); arrowOut(R, col); if (front3) arrowOut(f, col);
-      } else {
-        g.moveTo(...P(back, 0.2)); g.lineTo(...P(f, 0.2));
-        g.moveTo(...P(L, 0.2)); g.lineTo(cx, cy);
-        g.moveTo(...P(R, 0.2)); g.lineTo(cx, cy);
-        g.stroke();
-        arrowOut(f, col);
-      }
+      g.moveTo(...P(back, 0.2)); g.lineTo(cx, cy); g.lineTo(...P(L, 0.2));
+      g.moveTo(cx, cy); g.lineTo(...P(R, 0.2));
+      g.moveTo(cx, cy); g.lineTo(...P(f, 0.2));
+      g.stroke();
+      arrowOut(L, col); arrowOut(R, col); arrowOut(f, col);
       break;
     }
-    case 'router': {
-      // off-ramp: in at the back, three filtered outputs. Each output shows its filter number (blank = "*", everything else)
-      const back = opposite(f);
-      const outs: Dir[] = [leftOf(f), f, rightOf(f)];
-      lead(back, col);
-      for (const d of outs) lead(d, col, 0.1);
-      g.beginPath();
-      g.moveTo(cx + DX[back] * s * 0.32, cy + DY[back] * s * 0.32);
-      g.lineTo(cx + DX[leftOf(f)] * s * 0.32 + DX[back] * s * 0.12, cy + DY[leftOf(f)] * s * 0.32 + DY[back] * s * 0.12);
-      g.lineTo(cx + DX[leftOf(f)] * s * 0.3 + DX[f] * s * 0.3, cy + DY[leftOf(f)] * s * 0.3 + DY[f] * s * 0.3);
-      g.lineTo(cx + DX[rightOf(f)] * s * 0.3 + DX[f] * s * 0.3, cy + DY[rightOf(f)] * s * 0.3 + DY[f] * s * 0.3);
-      g.lineTo(cx + DX[rightOf(f)] * s * 0.32 + DX[back] * s * 0.12, cy + DY[rightOf(f)] * s * 0.32 + DY[back] * s * 0.12);
-      g.closePath();
-      g.fillStyle = CHIP_FILL; g.fill();
-      if (v.glow) { g.shadowColor = col; g.shadowBlur = s * 0.12; }
-      g.strokeStyle = hexA(col, 0.8); g.lineWidth = Math.max(1, s * 0.035); g.stroke();
+    case 'wormin': case 'wormout': {
+      // v0.9 WORMHOLE: a swirling portal. Entrance: lead in at the back (numbers dive in). Exit: lead + arrow out of the front.
+      const entry = b.type === 'wormin';
+      if (entry) lead(opposite(f), col); else lead(f, col);
+      const linked = ghost === 1 && (entry ? !!w.wormExitOf(b) : !!w.wormEntranceOf(b));
+      const r = s * 0.3;
+      g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(20,0,34,0.92)'; g.fill();
+      if (v.glow) { g.shadowColor = col; g.shadowBlur = s * 0.18; }
+      g.strokeStyle = hexA(col, linked || ghost < 1 ? 0.95 : 0.45); g.lineWidth = Math.max(1, s * 0.04); g.stroke();
       g.shadowBlur = 0;
-      outs.forEach((d, i) => {
-        arrowOut(d, col);
-        const fv = b.filters[i];
-        const lx = cx + DX[d] * s * 0.2, ly = cy + DY[d] * s * 0.2;
-        if (fv === null) text('*', lx, ly + s * 0.02, s * 0.16, hexA(col, 0.6));
-        else text(fmt(fv), lx, ly, s * 0.14, colorFor(fv));
-      });
+      // three spiral arms turning (entrance turns inward, exit outward)
+      const spin = v.time * (entry ? 2.4 : -2.4);
+      g.lineWidth = Math.max(1, s * 0.03);
+      for (let k = 0; k < 3; k++) {
+        const a0 = spin + (k * Math.PI * 2) / 3;
+        g.strokeStyle = hexA(k === 0 ? '#ffffff' : col, 0.8);
+        g.beginPath();
+        for (let i = 0; i <= 10; i++) {
+          const t = i / 10, rr = r * (0.15 + 0.75 * t), aa = a0 + t * 2.2;
+          const x = cx + Math.cos(aa) * rr, y = cy + Math.sin(aa) * rr;
+          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+      if (s >= 26) text(entry ? 'IN' : 'OUT', cx, cy + r + s * 0.08, s * 0.1, hexA(col, 0.9));
+      if (!entry) arrowOut(f, col);
+      else {
+        // a chevron on the far side shows which way it sends
+        const tx = cx + DX[f] * s * 0.42, ty = cy + DY[f] * s * 0.42, k = s * 0.07, l = leftOf(f);
+        g.strokeStyle = hexA(col, 0.8); g.beginPath();
+        g.moveTo(tx - DX[f] * k + DX[l] * k, ty - DY[f] * k + DY[l] * k); g.lineTo(tx, ty); g.lineTo(tx - DX[f] * k - DX[l] * k, ty - DY[f] * k - DY[l] * k); g.stroke();
+      }
+      if (ghost === 1 && w.tick - b.flash < 6) { g.globalAlpha = 1 - (w.tick - b.flash) / 6; g.fillStyle = hexA('#ffffff', 0.5); g.beginPath(); g.arc(cx, cy, r * 0.8, 0, 7); g.fill(); }
       break;
     }
   }
@@ -657,7 +692,7 @@ function drawPreview(g: CanvasRenderingContext2D, cam: Camera, w: World, b: Buil
 
 // =================================================================== CPU hub
 const TIER_SHORT: Record<string, string> = {
-  multiplier: 'MULT', root: 'ROOT', mirror: 'MIRROR', splitter: 'SPLIT', merger: 'MRG+RTR', incdec: '±1',
+  multiplier: 'MULT', root: 'ROOT', mirror: 'MIRROR', splitter: 'SPLIT', wormhole: 'WORM', incdec: '±1',
   subtractor: 'SUB', repeater: 'REPEAT', negate: 'NEG', divider: 'DIV', combine: 'COMBINE', square: 'x² x³',
 };
 export const STATE_COLOR = { live: '#00ff66', build: '#ffad2e', broken: '#ff5c6c', locked: '#2f4a3a' } as const;
@@ -823,7 +858,8 @@ function drawCursor(g: CanvasRenderingContext2D, cam: Camera, w: World, v: ViewS
 
   if (v.tool && !v.deleteMode) {
     const info = TOOL_INFO[v.tool];
-    const bad = blocked || !w.isUnlocked(v.tool);
+    const wp = v.tool === 'wormhole' ? v.wormPending : null;
+    const bad = blocked || !w.isUnlocked(v.tool) || (!!wp && !(v.wormReach ?? []).some(([x, y]) => x === hx && y === hy));
     if (info.type === 'belt') {
       const cx = hx + 0.5, cy = hy + 0.5;
       const back = opposite(v.rot);
@@ -846,8 +882,8 @@ function drawCursor(g: CanvasRenderingContext2D, cam: Camera, w: World, v: ViewS
       g.restore();
     } else {
       const ghost: Drawable = {
-        type: info.type, x: hx, y: hy, dir: v.rot, a: null, b: null, c: null, out: null, timer: 0,
-        value: 0, outs: [], flash: -999, mode: w.modeOf({ type: info.type, mode: v.placeMode?.[info.type] ?? 0 }), filters: [null, null, null], blocked: false,
+        type: wp ? 'wormout' : info.type, x: hx, y: hy, dir: wp ? wp.dir : v.rot, a: null, b: null, c: null, out: null, timer: 0,
+        value: 0, outs: [], flash: -999, mode: w.modeOf({ type: info.type, mode: v.placeMode?.[info.type] ?? 0 }), blocked: false,
       };
       // Preview BEFORE placing: peek at numbers waiting on traces that feed the inputs.
       const peek = (d: Dir) => {

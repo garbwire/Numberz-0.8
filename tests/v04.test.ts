@@ -111,34 +111,6 @@ describe('built-in modes and outputs', () => {
   });
 });
 
-describe('merger: up to 3 inputs, fair turns', () => {
-  it('all three inputs get through about evenly', () => {
-    const w = fresh(); w.unlockAll();
-    put(w, 'merger', 10, 10, 2); // facing down; inputs: up (back), left, right
-    put(w, 'well1', 10, 7, 2); line(w, 10, 8, 2, 2);
-    put(w, 'well5', 7, 10, 1); line(w, 8, 10, 1, 2);
-    put(w, 'well7', 13, 10, 3); line(w, 12, 10, 3, 2);
-    line(w, 10, 11, 2, 2);
-    const sink = put(w, 'sink', 10, 13, 0);
-    const got = collect(w, sink, 60);
-    const n = (v: number) => got.filter((x) => x === v).length;
-    expect(got.length).toBeGreaterThan(60);
-    for (const v of [1, 5, 7]) expect(n(v) / got.length).toBeGreaterThan(0.25);
-  });
-  it('two inputs still alternate', () => {
-    const w = fresh(); w.unlockAll();
-    put(w, 'merger', 10, 10, 2);
-    put(w, 'well1', 10, 7, 2); line(w, 10, 8, 2, 2);
-    put(w, 'well5', 13, 10, 3); line(w, 12, 10, 3, 2);
-    line(w, 10, 11, 2, 2);
-    const sink = put(w, 'sink', 10, 13, 0);
-    const got = collect(w, sink, 40);
-    const ones = got.filter((x) => x === 1).length;
-    expect(ones / got.length).toBeGreaterThan(0.4);
-    expect(ones / got.length).toBeLessThan(0.6);
-  });
-});
-
 describe('rotate a placed machine', () => {
   it('R turns it 90° clockwise; a trace that no longer lines up stops feeding it; turning back reconnects', () => {
     const w = fresh(); w.unlockAll();

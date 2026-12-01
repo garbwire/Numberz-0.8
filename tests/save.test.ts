@@ -14,16 +14,16 @@ function seeded() {
 }
 
 describe('save format v5 (0.6; still reads v4 from 0.5 and v3 from 0.4)', () => {
-  it('round-trips seed, stage, checklist, corners, wells, layout, modes, router filters and numbers on belts', () => {
+  it('round-trips seed, stage, checklist, corners, wells, layout, modes, wormholes and numbers on belts', () => {
     const { w, well } = seeded();
     run(w, 3);
     w.cornersOn = true; w.reached = 2; w.upTier = [2, 0, 1, 1]; w.upCount = [3, 0, 2, 5]; w.refreshUnlocks();
     const sub = put(w, 'subtractor', 30, 30, 1); sub.mode = 1; sub.a = -7;
-    const r = put(w, 'router', 30, 32, 1); r.filters = [3, null, -5];
+    put(w, 'wormhole', 30, 32, 1); w.placeWormExit(33, 32, 1);
     const cam = new Camera();
     cam.x = 3; cam.y = -2; cam.scale = 40;
     const data = JSON.parse(JSON.stringify(serialize(w, cam)));
-    expect(data.version).toBe(7); // v0.8 writes v7
+    expect(data.version).toBe(8); // v0.9 writes v8
     expect(data.seed).toBe(4242);
     const cam2 = new Camera();
     const w2 = deserialize(data, cam2);
@@ -39,7 +39,7 @@ describe('save format v5 (0.6; still reads v4 from 0.5 and v3 from 0.4)', () => 
     expect(w2.isUnlocked('root')).toBe(true); // TL tier 2
     expect(w2.get(30, 30)!.mode).toBe(1);
     expect(w2.get(30, 30)!.a).toBe(-7);
-    expect(w2.get(30, 32)!.filters).toEqual([3, null, -5]);
+    expect(w2.get(30, 32)!.type).toBe('wormin'); expect(w2.wormExitOf(w2.get(30, 32)!)?.x).toBe(33);
     const wells = (x: World) => [...x.buildings].filter((b) => b.type === 'well').map((b) => [b.x, b.y, b.value]).sort();
     expect(wells(w2)).toEqual(wells(w));
     expect(w2.get(well.x, well.y)!.outs).toEqual([1]);
@@ -94,8 +94,7 @@ describe('save format v5 (0.6; still reads v4 from 0.5 and v3 from 0.4)', () => 
     expect(w.get(44, 40)!.mode).toBe(0);
     expect(w.upTier).toEqual([1, 2, 1, 0]);
     expect(w.isUnlocked('multiplier')).toBe(true);
-    expect(w.isUnlocked('merger')).toBe(true);
-    expect(w.isUnlocked('router')).toBe(true);
+    expect(w.isUnlocked('wormhole')).toBe(true); // TR tier 2 (was Merger + Router)
     expect(w.isUnlocked('subtractor')).toBe(true);
     expect(w.isUnlocked('divider')).toBe(false);
     const sb = deserialize({ version: 3, mode: 'sandbox', seed: 7, stage: 1, reached: 0, camera: { x: 0, y: 0, scale: 56 }, wells: [], buildings: [],

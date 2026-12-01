@@ -79,17 +79,16 @@ describe('raw numbers: the CPU only takes tool-made numbers (except the 0 at Sta
     expect(s2.accept(s2.hub, s2.pins[0].x, s2.pins[0].y, s2.pins[0].side, made(14))).toBe(true);
   });
 
-  it('"tool-made" survives splitters, mergers and routers; a raw number stays raw through them', () => {
+  it('"tool-made" survives splitters and wormholes; a raw number stays raw through them', () => {
     const w = board([0, 7, 9, 16]);
     w.reached = 1; w.cornersOn = true; w.unlockAll();
-    // raw 7 → splitter → router → merger → L2 pin: refused (still raw)
+    // raw 7 → splitter → wormhole (hopping a trace) → L2 pin: refused (still raw)
     put(w, 'well7', 12, 0, 0);
-    put(w, 'splitter', 11, 0, 3); // in from the east, outputs north (11,-1) and south (11,1)
-    w.place('belt', 11, -1, 3, 2, true); w.place('belt', 10, -1, 2, 1, true); // north branch → down to (10,0)
-    w.place('belt', 11, 1, 3, 0, true); w.place('belt', 10, 1, 0, 1, true);   // south branch → up to (10,0)
-    put(w, 'merger', 10, 0, 3);
-    put(w, 'router', 9, 0, 3);
-    line(w, 8, 0, 3, 7);
+    put(w, 'splitter', 11, 0, 3); // in from the east, outputs north (11,-1), south (11,1) and on west (10,0)
+    put(w, 'wormhole', 10, 0, 3);  // entrance facing west
+    w.place('belt', 9, -1, 2, 0, true); w.place('belt', 9, 0, 2, 0, true); w.place('belt', 9, 1, 2, 0, true); // a trace it hops over
+    w.placeWormExit(8, 0, 3);
+    line(w, 7, 0, 3, 6);
     run(w, 12);
     expect(w.liveNow[1]).toBe(false);
     expect(w.lastReject?.v).toBe(7);
@@ -221,7 +220,7 @@ describe('corner unlock ladders', () => {
     const t = upgrades.tracks.map((tr) => tr.tiers.map((x) => [('target' in x ? x.target : x.type), x.count, x.unlocks.join('+')]));
     expect(t).toEqual([
       [['even', 5, 'multiplier'], ['odd', 10, 'root'], [37, 15, 'mirror']],
-      [[9, 5, 'splitter'], [27, 10, 'merger+router'], [73, 15, 'incdec']],
+      [[9, 5, 'splitter'], [27, 10, 'wormhole'], [73, 15, 'incdec']],
       [[16, 5, 'subtractor'], [64, 10, 'repeater'], [-47, 15, 'negate']],
       [[25, 5, 'divider'], [81, 10, 'combine'], [97, 15, 'square+cube']],
     ]);
@@ -267,12 +266,12 @@ describe('corner unlock ladders', () => {
     expect(w.isUnlocked('square')).toBe(false); // Square moved to BL tier 3 in 0.5
   });
 
-  it('TR: 9 → Splitter, 27 → Merger AND Router, 73 → +1/−1; BL: 25 → Divider, 81 → Combine, 97 → Square AND Cube', () => {
+  it('TR: 9 → Splitter, 27 → Wormhole, 73 → +1/−1; BL: 25 → Divider, 81 → Combine, 97 → Square AND Cube', () => {
     const w = board();
     w.cornersOn = true; w.refreshUnlocks();
     feedN(w, TR, 9, 5); expect(w.isUnlocked('splitter')).toBe(true);
-    expect(w.isUnlocked('merger') || w.isUnlocked('router')).toBe(false);
-    feedN(w, TR, 27, 10); expect(w.isUnlocked('merger') && w.isUnlocked('router')).toBe(true);
+    expect(w.isUnlocked('wormhole')).toBe(false);
+    feedN(w, TR, 27, 10); expect(w.isUnlocked('wormhole')).toBe(true);
     expect(w.isUnlocked('incdec')).toBe(false);
     feedN(w, TR, 73, 15); expect(w.isUnlocked('incdec')).toBe(true);
     feedN(w, BL, 25, 5); expect(w.isUnlocked('divider')).toBe(true);
@@ -351,18 +350,4 @@ describe('flow check with shared (split) streams — regression for v0.2 L4 neve
     expect(w.liveNow[0]).toBe(false);
   });
 
-  it('a merger that loops back on itself still counts through its real source', () => {
-    const w = board([1, 2, 3, 4]);
-    w.rawOk = () => true; // this test is about the flow check, not the raw rule
-    // 1-well -> merger (facing down) -> splitter; the splitter's west branch loops back into the merger
-    put(w, 'well1', 0, -12, 0);
-    put(w, 'merger', 0, -11, 2);
-    put(w, 'splitter', 0, -10, 2);   // outputs east (1,-10) and west (-1,-10)
-    w.place('belt', -1, -10, 0, 1, true); w.place('belt', -1, -11, 1, 2, true); // west branch goes up and back into the merger
-    w.place('belt', 1, -10, 2, 3, true); w.place('belt', 1, -9, 3, 0, true); w.place('belt', 0, -9, 2, 1, true);
-    line(w, 0, -8, 2, 7);
-    run(w, 15);
-    expect(w.pinConnected(0)).toBe(true);
-    expect(w.liveNow[0]).toBe(true);
-  });
 });

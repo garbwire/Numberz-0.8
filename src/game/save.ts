@@ -2,7 +2,11 @@
  * Save and load with localStorage (a small notebook the browser keeps on THIS computer).
  * No accounts, no server.
  *
- * SAVE FORMAT v7 (JSON, build 0.8; v6 = 0.7, v5 = 0.6, v4 = 0.5, v3 = 0.3–0.4 all load and are migrated, see migrateMode()).
+ * SAVE FORMAT v8 (JSON, build 0.9; v7 = 0.8, v6 = 0.7, v5 = 0.6, v4 = 0.5, v3 = 0.3–0.4 all load and are migrated, see migrateMode()).
+ * v0.9: Mergers and Routers no longer exist. In an older save each one becomes a plain trace on the same square facing the
+ * same way (a Merger takes its input from the side that is fed, back first; a Router passes straight through), so the
+ * stream that ran through it keeps running; a Router's side outputs and a Merger's extra inputs are lost (see lastMigration).
+ * New: wormhole ends ("wormin" / "wormout"); their pairing is worked out from the board, nothing extra is stored.
  * v0.8 adds per-level score clocks (ls), scored flags (sc) and a flag on traces the game drew (au: not the player's parts).
  * v0.7: glitches (wells) are restored from the save's own list (positions + numbers), so a board saved by an older build keeps
  * its layout even though new Stage 1 boards put the 0 above the CPU. A Stage 1 save made before the CPU was on whose picked
@@ -20,14 +24,14 @@
  *   zw?: [x, y]                 // 0-well picked before the CPU switched on (0.4)
  *   buildings: [ { t, x, y, d, i?, tok?, a?, b?, c?, o?, m?, f? } ]
  *      t = type, d = facing, i = belt input side, tok = [value, progress, fromSide, outSide, made],
- *      a / b / c / o = numbers held in a machine, m = mode (subtractor / combine / divider / incdec), f = router filters,
+ *      a / b / c / o = numbers held in a machine, m = mode (subtractor / combine / divider / incdec), f = router filters (≤ v7, ignored),
  *      r = repeater copies left, mf = repeater made-flags [a, out] (1 = tool-made)
  * }
  * Older saves (v1, v2) can't carry over to the new stage plan: the game starts fresh and says so.
  */
 import { parFor } from './score';
 import type { Camera } from './camera';
-import type { Dir } from './dirs';
+import { leftOf, opposite, rightOf, type Dir } from './dirs';
 import type { BType, ToolId } from './types';
 import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, type SandboxConfig } from './board';
 import { ALL_UNLOCKS, TOOL_ORDER, TOOL_INFO, World } from './world';
@@ -35,14 +39,16 @@ import { ALL_UNLOCKS, TOOL_ORDER, TOOL_INFO, World } from './world';
 export const SAVE_KEY = 'numberz.save.v3';
 export const SANDBOX_KEY = 'numberz.sandbox.v3';
 export const OLD_KEYS = ['numberz.save.v2', 'numberz.save.v1'];
-const VERSION = 7;
+const VERSION = 8;
 /** Save versions this build can read (3 = builds 0.3–0.4, 4 = build 0.5; both migrated on load). */
-const READABLE = [3, 4, 5, 6, 7];
+const READABLE = [3, 4, 5, 6, 7, 8];
+/** v0.9: what the last load converted (Mergers / Routers → traces), for a one-time notice. */
+export const lastMigration = { mergers: 0, routers: 0 };
 /** Machine / tool ids renamed between builds (0.6: Digit Sum became Root). */
 export const RENAMED: Record<string, string> = { digitsum: 'root' };
 
 type Tok = [number, number, Dir, Dir, number];
-interface SavedBuilding { t: BType; x: number; y: number; d: Dir; i?: Dir; tok?: Tok; a?: number; b?: number; c?: number; o?: number; m?: number; f?: (number | null)[]; r?: number; mf?: [number, number]; au?: 1 }
+interface SavedBuilding { t: BType | 'merger' | 'router'; x: number; y: number; d: Dir; i?: Dir; tok?: Tok; a?: number; b?: number; c?: number; o?: number; m?: number; f?: (number | null)[]; r?: number; mf?: [number, number]; au?: 1 }
 interface SaveData {
   version: number; mode: 'story' | 'sandbox'; sandbox?: SandboxConfig; seed: number; stage: number; reached: number;
   stageComplete: boolean; allDone: boolean; cornersOn: boolean;
@@ -68,7 +74,6 @@ export function serialize(w: World, cam: Camera): SaveData {
     if (b.c !== null) s.c = b.c;
     if (b.out !== null) s.o = b.out;
     if (b.mode) s.m = b.mode;
-    if (b.type === 'router') s.f = [...b.filters];
     if (b.type === 'repeater') { if (b.rep) s.r = b.rep; s.mf = [b.am ? 1 : 0, b.om ? 1 : 0]; }
     if (b.auto) s.au = 1;
     buildings.push(s);
@@ -144,11 +149,14 @@ export function deserialize(data: unknown, cam?: Camera): World {
     const zero = [...w.buildings].find((b) => b.type === 'well' && b.value === 0);
     if (zb && zero && zb !== zero) { zero.value = zb.value; zb.value = 0; }
   }
+  lastMigration.mergers = 0; lastMigration.routers = 0;
+  const retired: SavedBuilding[] = [];
   for (const s of d.buildings) {
     if (!s || !isInt(s.x, -1000, 1000) || !isInt(s.y, -1000, 1000) || !isDir(s.d)) continue;
+    if (s.t === 'merger' || s.t === 'router') { retired.push(s); continue; } // after the rest, so we can see what feeds them
     const tool = TOOL_FOR[s.t];
-    if (!tool) continue;
-    const b = w.place(tool, s.x, s.y, s.d, isDir(s.i) ? s.i : undefined, true);
+    if (!tool && s.t !== 'wormout') continue;
+    const b = s.t === 'wormout' ? w.placeWormExit(s.x, s.y, s.d) : w.place(tool, s.x, s.y, s.d, isDir(s.i) ? s.i : undefined, true);
     if (!b) continue;
     if (Array.isArray(s.tok) && isNum(s.tok[0]) && isDir(s.tok[2]) && isDir(s.tok[3])) {
       b.token = { v: s.tok[0], p: Math.min(1, Math.max(0, Number(s.tok[1]) || 0)), from: s.tok[2], out: s.tok[3], px: NaN, py: NaN, m: s.tok[4] === 1 };
@@ -159,8 +167,21 @@ export function deserialize(data: unknown, cam?: Camera): World {
     if (isNum(s.o)) b.out = s.o;
     if (isInt(s.m, 0, 2)) b.mode = old ? migrateMode(b.type, s.m) : w.modeOf({ type: b.type, mode: s.m });
     if (b.type === 'repeater') { if (isInt(s.r, 0, 2)) b.rep = s.r; if (Array.isArray(s.mf)) { b.am = s.mf[0] === 1; b.om = s.mf[1] === 1; } }
-    if (Array.isArray(s.f)) for (let i = 0; i < 3; i++) b.filters[i] = isNum(s.f[i]) ? s.f[i] : null;
     if (s.au === 1) b.auto = true;
+  }
+  // v0.9: a Merger / Router from an older save becomes a plain trace on its square, facing the same way. A Merger takes
+  // its input from the side that is fed (back first, then left, right); a Router just passes straight through.
+  for (const s of retired) {
+    const back = opposite(s.d);
+    let inD: Dir = back;
+    if (s.t === 'merger') {
+      const fed = [back, leftOf(s.d), rightOf(s.d)].find((dd) => w.sideFed({ x: s.x, y: s.y }, dd));
+      if (fed !== undefined) inD = fed;
+    }
+    const b = w.place('belt', s.x, s.y, s.d, inD, true);
+    if (!b) continue;
+    if (s.t === 'merger') lastMigration.mergers++; else lastMigration.routers++;
+    if (Array.isArray(s.tok) && isNum(s.tok[0])) b.token = { v: s.tok[0], p: Math.min(0.5, Math.max(0, Number(s.tok[1]) || 0)), from: inD, out: s.d, px: NaN, py: NaN, m: s.tok[4] === 1 };
   }
   for (let i = 0; i < n; i++) w.liveNow[i] = w.isLive(i);
   // v0.8 scores: when each open level started and which are scored. Older saves: levels already done count as scored

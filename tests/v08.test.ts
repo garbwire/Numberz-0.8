@@ -191,7 +191,7 @@ describe('hotkeys: Ctrl+Z / Ctrl+Y, Q copies exactly', () => {
     const calls: string[] = [];
     const hooks: InputHooks = {
       onEdit: () => {}, onDenied: () => {}, togglePause: () => {}, toggleHelp: () => {}, closeOverlays: () => true, isModalOpen: () => false,
-      openRouter: () => {}, onMode: (m) => calls.push(m), onUndo: (k, ok) => calls.push(`${k}:${ok}`),
+      onMode: (m) => calls.push(m), onUndo: (k, ok) => calls.push(`${k}:${ok}`),
     };
     const input = new Input({ addEventListener: () => {} } as unknown as HTMLCanvasElement, new Camera(), () => w, hooks);
     const press = (key: string, mods: { ctrlKey?: boolean; shiftKey?: boolean } = {}) =>
@@ -207,7 +207,7 @@ describe('hotkeys: Ctrl+Z / Ctrl+Y, Q copies exactly', () => {
     press('y', { ctrlKey: true }); expect(w.get(30, 30)?.type).toBe('adder');
     press('z', { ctrlKey: true }); press('Z', { ctrlKey: true, shiftKey: true }); expect(w.get(30, 30)?.type).toBe('adder');
     expect(calls).toEqual(['undo:true', 'redo:true', 'undo:true', 'redo:true']);
-    press('z'); expect(input.tool).toBe('root'); // plain Z is still Root
+    press('z'); expect(input.tool).toBeNull(); // plain Z picks nothing since 0.9 (Root moved to V)
   });
   it('R and T on a machine are undoable', () => {
     const { w, input, press } = rig();
@@ -218,7 +218,7 @@ describe('hotkeys: Ctrl+Z / Ctrl+Y, Q copies exactly', () => {
     expect(input.undo()).toBe(true); expect(w.modeOf(b)).toBe(0);
     expect(input.undo()).toBe(true); expect(b.dir).toBe(1);
   });
-  it('Q copies the tool, its facing, its T mode and a router\'s filters', () => {
+  it('Q copies the tool, its facing and its T mode', () => {
     const { w, input, calls, press } = rig();
     const s = w.place('subtractor', 30, 30, 2, undefined, true)!;
     w.toggleMode(s);
@@ -227,14 +227,6 @@ describe('hotkeys: Ctrl+Z / Ctrl+Y, Q copies exactly', () => {
     expect(input.rot).toBe(2);
     expect(input.placeMode.subtractor).toBe(1);
     expect(calls.at(-1)).toMatch(/COPIED SUBTRACT/);
-    const r = w.place('router', 34, 30, 3, undefined, true)!;
-    w.setFilter(r, 0, 5); w.setFilter(r, 2, 7);
-    input.hover = [34, 30]; press('q');
-    expect(input.tool).toBe('router'); expect(input.rot).toBe(3);
-    expect(input.placeFilters).toEqual([...r.filters]);
-    (input as unknown as { placeChip(x: number, y: number): void }).placeChip(38, 30);
-    const r2 = w.get(38, 30)!;
-    expect(r2.type).toBe('router'); expect(r2.dir).toBe(3); expect(r2.filters).toEqual(r.filters);
   });
 });
 
@@ -315,14 +307,14 @@ describe('scoring', () => {
   });
 });
 
-describe('saves: 0.8 writes v7, 0.7 saves carry over', () => {
+describe('saves: 0.8 scoring fields round-trip (v8 since 0.9), 0.7 saves carry over', () => {
   it('round-trips the score clocks, scored flags and game-drawn traces', () => {
     const w = new World(31337); w.setupSandbox(DEFAULT_SANDBOX);
     for (const st of planAll(w, glitches(w))) w.drawStroke(st.glitch, st.cells);
     run(w, 2);
     w.scored[0] = true;
     const d = JSON.parse(JSON.stringify(serialize(w, new Camera())));
-    expect(d.version).toBe(7);
+    expect(d.version).toBe(8);
     const w1 = deserialize(d);
     expect(w1.scored[0]).toBe(true);
     expect([...w1.buildings].filter((b) => b.auto).length).toBe([...w.buildings].filter((b) => b.auto).length);

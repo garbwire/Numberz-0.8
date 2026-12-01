@@ -30,11 +30,11 @@ export const SCORES_KEY = 'numberz.scores.v1';
 function inputSides(w: World, b: Building): Dir[] {
   switch (b.type) {
     case 'belt': return [b.inDir];
-    case 'merger': return ([0, 1, 2, 3] as Dir[]).filter((d) => d !== b.dir);
+    case 'wormout': return []; // fed through its entrance (see chainOf)
     case 'adder': return w.adderSlots(b);
     case 'multiplier': case 'subtractor': case 'divider': case 'combine': return [leftOf(b.dir), rightOf(b.dir)];
     case 'hub': case 'well': case 'sink': return [];
-    default: return [opposite(b.dir)]; // splitter, router, converters, repeater
+    default: return [opposite(b.dir)]; // splitter, wormhole entrance, converters, repeater
   }
 }
 
@@ -49,6 +49,12 @@ export function chainOf(w: World, i: number): Building[] {
     if (!b || b.type === 'hub' || b.type === 'well' || b.type === 'sink' || seen.has(b)) continue;
     if (!w.outputSides(b).includes(out)) continue;
     seen.add(b);
+    if (b.type === 'wormout') {
+      // v0.9: a wormhole exit is fed by its entrance: both ends count as parts, then carry on from the entrance's back
+      const e = w.wormEntranceOf(b);
+      if (e && !seen.has(e)) { seen.add(e); stack.push([e.x - DX[e.dir], e.y - DY[e.dir], e.dir]); }
+      continue;
+    }
     for (const d of inputSides(w, b)) stack.push([x + DX[d], y + DY[d], opposite(d)]);
   }
   return [...seen];

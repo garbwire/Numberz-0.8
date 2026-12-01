@@ -77,11 +77,11 @@ describe('tool math', () => {
     expect(r('negate', 0, 0)).toBe(0);
     expect(Object.is(r('negate', 0, 0), -0)).toBe(false);
   });
-  it('toolbar (0.6 order): number-key tools 1–0, then letter tools N B V C X Z; unique keys, none on WASD/R/T/G/H/F/Q/P/K', () => {
-    expect(TOOL_ORDER).toEqual(['belt', 'adder', 'multiplier', 'subtractor', 'divider', 'splitter', 'merger', 'router', 'repeater', 'mirror',
-      'negate', 'combine', 'incdec', 'cube', 'square', 'root']);
+  it('toolbar (0.9 order): number-key tools 1–0, then letter tools N B V C X; unique keys, none on WASD/R/T/G/H/F/Q/P/K', () => {
+    expect(TOOL_ORDER).toEqual(['belt', 'adder', 'multiplier', 'subtractor', 'divider', 'splitter', 'wormhole', 'combine', 'repeater', 'mirror',
+      'negate', 'incdec', 'root', 'cube', 'square']);
     const keys = TOOL_ORDER.map((t) => TOOL_INFO[t].key.toUpperCase());
-    expect(keys.join(' ')).toBe('1 2 3 4 5 6 7 8 9 0 N B V C X Z');
+    expect(keys.join(' ')).toBe('1 2 3 4 5 6 7 8 9 0 N B V C X');
     expect(new Set(keys).size).toBe(TOOL_ORDER.length);
     for (const k of 'WASDRTGHFQPKM') expect(keys).not.toContain(k);
     expect(TOOL_INFO.adder.label).toBe('ADD');
@@ -164,78 +164,3 @@ describe('tools on the floor', () => {
   });
 });
 
-describe('router (off-ramp) and merger (on-ramp)', () => {
-  /** Router at (20,20) facing up; in from the south; sinks on left (19,20), straight (20,19), right (21,20). */
-  function router(values: number[], filters: (number | null)[]) {
-    const w = fresh(); w.unlockAll();
-    // feed: several wells merged onto one line into the router
-    put(w, 'merger', 20, 22, 0);
-    put(w, `well${values[0]}`, 20, 23, 0);
-    if (values[1] !== undefined) { put(w, `well${values[1]}`, 18, 22, 0); line(w, 19, 22, 1, 1); }
-    if (values[2] !== undefined) { put(w, `well${values[2]}`, 22, 22, 0); line(w, 21, 22, 3, 1); }
-    line(w, 20, 21, 0, 1);
-    const rt = put(w, 'router', 20, 20, 0);
-    filters.forEach((f, i) => w.setFilter(rt, i, f));
-    const L = put(w, 'sink', 19, 20, 0), S = put(w, 'sink', 20, 19, 0), R = put(w, 'sink', 21, 20, 0);
-    return { w, rt, L, S, R };
-  }
-  const got = (b: Building, w: World, s: number) => new Set(seen(w, b, s));
-
-  it('sends each number to the output whose filter matches; the rest go to blank outputs', () => {
-    const { w, L, S, R } = router([1, 2, 3], [1, null, 2]);
-    const ls: number[] = [], ss: number[] = [], rs: number[] = [];
-    const n = [L.value, S.value, R.value];
-    for (let i = 0; i < 30 * 60; i++) {
-      w.step();
-      if (L.value !== n[0]) { n[0] = L.value; ls.push(L.out!); }
-      if (S.value !== n[1]) { n[1] = S.value; ss.push(S.out!); }
-      if (R.value !== n[2]) { n[2] = R.value; rs.push(R.out!); }
-    }
-    expect(new Set(ls)).toEqual(new Set([1]));
-    expect(new Set(rs)).toEqual(new Set([2]));
-    expect(new Set(ss)).toEqual(new Set([3]));
-    expect(ls.length + ss.length + rs.length).toBeGreaterThan(20);
-  });
-
-  it('blank outputs share the unmatched numbers in turn', () => {
-    const { w, L, S, R } = router([5], [null, null, 9]);
-    run(w, 30);
-    expect(R.value).toBe(0);
-    expect(Math.abs(L.value - S.value)).toBeLessThanOrEqual(1);
-    expect(L.value + S.value).toBeGreaterThan(20);
-  });
-
-  it('a number with nowhere to go waits in the router (jam); changing a filter frees it', () => {
-    const { w, rt, L, S, R } = router([5], [1, 2, 3]);
-    run(w, 8);
-    expect(L.value + S.value + R.value).toBe(0);
-    expect(rt.token?.v).toBe(5);
-    expect(rt.token!.p).toBeLessThanOrEqual(0.5);
-    w.setFilter(rt, 1, 5);
-    expect(got(S, w, 8)).toEqual(new Set([5]));
-  });
-
-  it('router + merger let two streams cross: 1s go across the 2s line and rejoin it later', () => {
-    // a vertical line of 2s crossed by a horizontal line of 1s using a merger (on-ramp) and a router (off-ramp)
-    const w = fresh(); w.unlockAll();
-    put(w, 'well2', 20, 26, 0); line(w, 20, 25, 0, 2);     // 2s going up
-    put(w, 'well1', 17, 23, 0); line(w, 18, 23, 1, 2);     // 1s going right
-    put(w, 'merger', 20, 23, 0);                            // both onto the vertical line
-    line(w, 20, 22, 0, 2);
-    const rt = put(w, 'router', 20, 20, 0);                 // split them again: 1s right, 2s straight
-    w.setFilter(rt, 2, 1); w.setFilter(rt, 1, 2);
-    const ones = put(w, 'sink', 21, 20, 0), twos = put(w, 'sink', 20, 19, 0);
-    const o = got(ones, w, 30), t = got(twos, w, 1);
-    expect(o).toEqual(new Set([1]));
-    expect(t.size === 0 || (t.size === 1 && t.has(2))).toBe(true);
-    expect(twos.value).toBeGreaterThan(10);
-  });
-
-  it('filters keep negative numbers; out-of-range filters stop at the max', () => {
-    const { w, rt } = router([5], [null, null, null]);
-    w.setFilter(rt, 0, -47); w.setFilter(rt, 1, 150); w.setFilter(rt, 2, -300);
-    expect(rt.filters).toEqual([-47, 99, -99]);
-    w.setFilter(rt, 2, null);
-    expect(rt.filters[2]).toBeNull();
-  });
-});

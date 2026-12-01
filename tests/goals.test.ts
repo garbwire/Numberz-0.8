@@ -18,10 +18,10 @@ const get = (stage: number, tier: number) => {
 };
 
 describe('story goals vs the 0.5 tool lineup', () => {
-  it('tool tiers: T0 = Adder; T1 adds Multiplier, Splitter, Subtractor, Divider; T2 adds Digit Sum, Merger, Router, Repeater, Combine', () => {
+  it('tool tiers: T0 = Adder; T1 adds Multiplier, Splitter, Subtractor, Divider; T2 adds Root, Wormhole (0.9: replaces Merger + Router), Repeater, Combine', () => {
     expect(TIER_TOOLS[1]).toEqual(['adder', 'multiplier', 'splitter', 'subtractor', 'divider']);
-    expect(TIER_TOOLS[2].slice(5)).toEqual(['root', 'merger', 'router', 'repeater', 'combine']);
-    expect(TIER_TOOLS[3].slice(10)).toEqual(['mirror', 'incdec', 'negate', 'square', 'cube']);
+    expect(TIER_TOOLS[2].slice(5)).toEqual(['root', 'wormhole', 'repeater', 'combine']);
+    expect(TIER_TOOLS[3].slice(9)).toEqual(['mirror', 'incdec', 'negate', 'square', 'cube']);
   });
 
   it('stage 1 goals need only the Adder (2–3 inputs); stage 2 goals tier-1 tools; stage 3 goals tier-1 tools (negatives: the Subtractor from 16)', () => {
@@ -47,14 +47,14 @@ describe('story goals vs the 0.5 tool lineup', () => {
   });
 });
 
-// GOAL_REPORT=path npx vitest run tests/goals.test.ts  → writes the readable goal-check report (goal-check-v08.txt)
+// GOAL_REPORT=path npx vitest run tests/goals.test.ts  → writes the readable goal-check report (goal-check-v09.txt)
 const REPORT: string | undefined = (globalThis as any).process?.env?.GOAL_REPORT;
 describe.skipIf(!REPORT)('goal-check report', () => {
   it('writes the report', async () => {
     const fsMod = 'node:fs';
     const { writeFileSync } = await import(/* @vite-ignore */ fsMod);
     const { lowestTier, lowestTierFor } = await import('./goalcheck');
-    const lines: string[] = ['Numberz 0.8 goal check (T0 = Add only; T1 = + tier-1 tools; T2 = + tier-2 tools incl. Root; T3 = all). Up to 4 machines, story cap 99.'];
+    const lines: string[] = ['Numberz 0.9 goal check (T0 = Add only; T1 = + tier-1 tools; T2 = + tier-2 tools incl. Root; T3 = all). Up to 4 machines, story cap 99.'];
     for (const st of STAGES) {
       lines.push(`STAGE ${st.stage} (intended tools for goals: T${Math.min(st.stage - 1, 1)})`);
       for (const g of st.goals) { const r = lowestTier(st.stage, g); lines.push(`  goal ${g}: ${r ? `T${r.tier} ${r.steps} steps: ${r.how}` : 'UNREACHABLE'}`); }

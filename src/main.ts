@@ -13,7 +13,7 @@ import { arrowSeen, fmt, render, type Highlight, type ViewState } from './game/r
 import { GameAudio, type Sfx } from './game/audio';
 import type { ToolId } from './game/types';
 import { loadSettings, saveSettings } from './game/settings';
-import { clearSave, lastMode, loadGame, peekSave, saveGame, setLastMode, takeOldSave } from './game/save';
+import { clearSave, lastMigration, lastMode, loadGame, peekSave, saveGame, setLastMode, takeOldSave } from './game/save';
 import { CORNER_SHORT, DT, HAS_MODE, ONE_IN, TICK_HZ, TOOL_INFO, TOOL_ORDER, TWO_IN, UPGRADES, World, tierLabel } from './game/world';
 import { LAST_STAGE, STAGES, newSeed, type SandboxConfig } from './game/board';
 import { Hud } from './ui/hud';
@@ -35,6 +35,9 @@ const unlockAudio = () => audio.unlock();
 window.addEventListener('pointerdown', unlockAudio, true);
 window.addEventListener('keydown', unlockAudio, true);
 const sfx = (n: Sfx) => audio.play(n);
+/** v0.9: the startup chime when a game (story or sandbox) begins; once per start even if two paths call it. */
+let lastStartup = -1e9;
+function startupSound() { const now = performance.now(); if (now - lastStartup > 2500) { lastStartup = now; sfx('startup'); } }
 
 // A ?seed=1234 address starts a NEW story game on that board (used by the play-test, handy for sharing a board).
 function urlSeed(): number | undefined {
@@ -96,7 +99,6 @@ const input = new Input(canvas, camera, () => world, {
   toggleHelp: () => hud.toggleHelp(),
   closeOverlays: () => hud.closeOverlay(),
   isModalOpen: () => hud.modalOpen,
-  openRouter: (b) => hud.showRouter(world, b),
   onMode: (msg) => { modeMsg = msg; modeUntil = performance.now() + 2200; sfx('click'); },
   onSound: (n) => sfx(n),
   onUndo: (kind, ok) => { if (ok) { sfx('click'); hud.toast(kind === 'undo' ? 'UNDONE' : 'REDONE'); } else hud.toast(kind === 'undo' ? 'NOTHING TO UNDO' : 'NOTHING TO REDO'); },
@@ -204,6 +206,7 @@ function updateDrawout(dt: number) {
 /** Leaving the title screen into the game: tips, and the first-time "WASD / wheel" note. */
 function enterGame() {
   paused = false;
+  startupSound();
   if (world.stageComplete && !world.allDone) { paused = true; hud.showStageComplete(world, () => startNextStage()); return; }
   if (world.tick < 5 && ![...world.buildings].some((b) => b.type !== 'well' && b.type !== 'hub')) closeUp();
   if (!settings.seenNav) {
@@ -218,15 +221,25 @@ function continueSandbox() {
   const w = loadGame(camera, 'sandbox');
   if (!w) { hud.showSandbox(); return; }
   world = w;
+  migrationNotice();
   lastDelivered = world.totalDelivered;
   input.tool = null; input.deleteMode = false; input.selected = null;
   paused = false;
   setLastMode('sandbox');
   hud.hideTipBox();
+  startupSound();
   hud.toast(`SANDBOX · ${world.hub.size}×${world.hub.size} CPU · SEED ${world.seed}`, 'cyan');
 }
 
 function onEdit() { dirty = true; }
+
+/** v0.9: tell the player once when a 0.8 save's Mergers / Routers were turned into plain traces. */
+function migrationNotice() {
+  const n = lastMigration.mergers + lastMigration.routers;
+  if (!n) return;
+  hud.toast(`SAVE FROM 0.8: ${n} MERGER/ROUTER SQUARE${n > 1 ? 'S' : ''} BECAME PLAIN TRACE${n > 1 ? 'S' : ''} (THE WORMHOLE REPLACES THEM).`, 'wrap');
+  lastMigration.mergers = lastMigration.routers = 0;
+}
 
 /** Autosave: every few seconds when something changed, and whenever the tab is hidden or closed. */
 function autosave(force = false) {
@@ -265,12 +278,14 @@ function playSandbox(cfg: SandboxConfig & { seed?: number }) {
   freshView();
   startDrawout([...world.buildings].filter((b) => b.type === 'well'));
   autosave(true);
+  startupSound();
   hud.toast(`SANDBOX · ${cfg.hub}×${cfg.hub} CPU · ${world.levelCount} GOALS · ${cfg.wells} GLITCHES · SEED ${world.seed}`, 'cyan');
 }
 
 function backToStory() {
   autosave(true); // keep the sandbox save
   world = loadGame(camera, 'story') ?? new World();
+  migrationNotice();
   if (world.tick === 0 && world.buildings.size === [...world.buildings].filter((b) => b.type === 'well' || b.type === 'hub').length) closeUp();
   lastDelivered = world.totalDelivered;
   input.tool = null; input.deleteMode = false; input.selected = null;
@@ -345,10 +360,12 @@ function handleEvents() {
     if (e.kind === 'stage') {
       paused = true;
       autosave(true);
-      sfx('stage');
+      sfx('payoff'); // v0.9: the build-up from the final stream ends in the big payoff
       hud.showStageComplete(world, () => startNextStage());
     } else if (e.kind === 'live') {
-      sfx('live');
+      // v0.9: the stream that makes every pin live (a stage's final connection) starts the build-up through the hold
+      if (!world.stageComplete && !world.allDone && world.levelCount > 0 && world.liveNow.every(Boolean)) sfx('buildup');
+      else sfx('live');
     } else if (e.kind === 'scored') {
       const res = recordBest(bestKey(world, e.level - 1), e.score);
       lastScore = { score: e.score, res };
@@ -362,9 +379,10 @@ function handleEvents() {
       dirty = true;
       hud.toast(world.mode === 'story' && world.stage === 1 ? 'CPU ONLINE · GLITCHES REVEALED · CORNERS AWAKE · NEW TOOL: ADD' : 'CPU ONLINE · CORNERS AWAKE · NEW TOOL: ADD', 'cyan');
       if (world.mode === 'story' && world.stage === 1) startDrawout([...world.buildings].filter((b) => b.type === 'well' && b.value !== 0));
-      sfx('unlock');
+      sfx(world.mode === 'story' && world.stage === 1 ? 'powerup' : 'unlock'); // v0.9: the CPU powering on for the first time
     } else if (e.kind === 'broken') {
       dirty = true;
+      audio.stopRiser(false); // a stream broke during the hold: the build-up fades out
       hud.toast(`STREAM L${e.level} BROKEN · RECONNECT ${fmt(world.goals[e.level - 1])} TO CONTINUE`, 'bad');
     } else if (e.kind === 'upgrade') {
       dirty = true;
@@ -422,11 +440,18 @@ function statusLine(): [string, string] {
   }
   if (input.deleteMode) return ['DELETE ARMED. CLICK OR DRAG TO REMOVE. ESC TO DISARM.', 'bad'];
   if (input.selected && !input.tool && world.buildings.has(input.selected)) {
-    const id = TOOL_ORDER.find((k) => TOOL_INFO[k].type === input.selected!.type);
-    if (id) return [`SELECTED: ${TOOL_INFO[id].label} · R ROTATE · RIGHT-CLICK DELETE · ESC DESELECT${input.selected.type === 'router' ? ' · CLICK AGAIN FOR FILTERS' : ''}`, 'ok'];
+    const st = input.selected.type;
+    if (st === 'wormin' || st === 'wormout') return ['SELECTED: WORMHOLE · RIGHT-CLICK DELETES BOTH ENDS · ESC DESELECT', 'ok'];
+    const id = TOOL_ORDER.find((k) => TOOL_INFO[k].type === st);
+    if (id) return [`SELECTED: ${TOOL_INFO[id].label} · R ROTATE · RIGHT-CLICK DELETE · ESC DESELECT`, 'ok'];
   }
   if (input.tool) {
     const t = TOOL_INFO[input.tool];
+    if (input.tool === 'wormhole') {
+      const wp = input.wormPending;
+      if (wp) return [input.wormReach.length ? 'WORMHOLE: CLICK A LIT SQUARE (1–4 AHEAD) FOR THE EXIT · ESC OR RIGHT-CLICK CANCELS' : 'WORMHOLE: NO FREE SQUARE AHEAD FOR THE EXIT · ESC CANCELS', 'ok'];
+      return [`WORMHOLE ARMED. CLICK THE ENTRANCE, THEN THE EXIT 1–4 SQUARES AHEAD · R TURNS IT · FACING ${['UP', 'RIGHT', 'DOWN', 'LEFT'][input.rot]}`, ''];
+    }
     if (input.tool === 'belt') return [`TRACE ARMED. DRAG TO DRAW · R ROTATE · RIGHT-CLICK DELETE · ESC DROP`, ''];
     const tmode = HAS_MODE.has(TOOL_INFO[input.tool].type) ? ` · T: ${modeName(input.tool, input.placeMode[input.tool] ?? 0)}` : '';
     return [`${t.label} ARMED. CLICK TO PLACE · R ROTATE${tmode} · FACING ${['UP', 'RIGHT', 'DOWN', 'LEFT'][input.rot]}`, ''];
@@ -446,13 +471,16 @@ function statusLine(): [string, string] {
       const conn = ([0, 1, 2, 3] as const).filter((d) => world.wellSideConnected(hv, d)).length;
       return [`GLITCH ${hv.value}: RAW, UNSTABLE STREAM · ${hv.outs.length}/${world.wellOutputs} SIDES${conn > hv.outs.length ? ` · RED X = THIS STAGE ALLOWS ${world.wellOutputs}` : ''}`, ''];
     }
+    if (hv.type === 'wormin' || hv.type === 'wormout') {
+      const linked = hv.type === 'wormin' ? world.wormExitOf(hv) : world.wormEntranceOf(hv);
+      return [`WORMHOLE ${hv.type === 'wormin' ? 'ENTRANCE' : 'EXIT'}${linked ? '' : ' (NOT LINKED)'} · CARRIES NUMBERS ${hv.type === 'wormin' ? 'TO ITS EXIT' : 'FROM ITS ENTRANCE'} · Q COPY · RIGHT-CLICK DELETES BOTH ENDS`, ''];
+    }
     const id = TOOL_ORDER.find((k) => TOOL_INFO[k].type === hv.type);
     if (!id) return ['', ''];
     const f = (n: number | null) => (n === null ? '-' : fmt(n));
     let held = '';
     if (TWO_IN.has(hv.type)) held = ` [A=${f(hv.a)} B=${f(hv.b)}${hv.type === 'adder' ? ` C=${f(hv.c)}` : ''}]`;
     else if (ONE_IN.has(hv.type)) held = ` [IN=${f(hv.a)}]`;
-    else if (hv.type === 'router') held = ` [L=${hv.filters[0] ?? '*'} S=${hv.filters[1] ?? '*'} R=${hv.filters[2] ?? '*'}] CLICK TO EDIT`;
     let modeTxt = '';
     if (HAS_MODE.has(hv.type)) modeTxt = ` · ${modeName(hv.type, world.modeOf(hv))} (T SWITCHES)`;
     if (hv.type === 'repeater') held = ` [IN=${f(hv.a)} OUT=${f(hv.out)}${hv.out !== null ? ` ×${hv.rep}` : ''}]`;
@@ -495,6 +523,7 @@ function frame(t: number) {
     tool: input.tool, rot: input.rot, deleteMode: input.deleteMode, hover: input.hover,
     previews: settings.previews, glow: settings.glow, time: t / 1000, alpha: paused ? 0 : acc / DT, placeMode: input.placeMode,
     ui: settings.uiScale, selected: input.selected, hl: hlBoard, avoid: hud.tipRect(),
+    wormPending: input.wormPending, wormReach: input.wormReach,
   };
   render(ctx, camera, world, view, dpr);
   hudAcc += realDt;
@@ -514,6 +543,7 @@ requestAnimationFrame(frame);
 if (world.tick === 0 && ![...world.buildings].some((b) => b.type !== 'well' && b.type !== 'hub')) closeUp();
 // The title screen comes first. The game waits behind it (paused) until STORY MODE or SANDBOX CHALLENGE.
 hud.showSplash();
+migrationNotice();
 if (hadOldSave) hud.toast('NEW BUILD: YOUR SAVE FROM BUILD 0.1/0.2 CAN\'T CARRY OVER TO THE NEW STAGES, SO THIS IS A FRESH GAME.', 'wrap');
 if (forcedSeed !== undefined) history.replaceState(null, '', location.pathname); // a reload continues the save
 void CORNER_SHORT;

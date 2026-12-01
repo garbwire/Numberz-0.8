@@ -19,7 +19,7 @@
  *
  * v0.4: no more wrap. Results stop at the cap (99 in story, 99 or 999 in sandbox). Upgrades only ADD:
  * a 3-way Adder sums whatever 2 or 3 inputs are connected; a 3-way Splitter is happy with 2 outputs.
- * Mergers take turns fairly across all 3 inputs. At Stage 1 Level 1 every well shows an "off" 0 until the
+ * (0.4–0.8 had a fair 3-input Merger; removed in 0.9.) At Stage 1 Level 1 every well shows an "off" 0 until the
  * CPU is switched on; the well the player traced to the pin becomes the 0-well.
  *
  * v0.5: new tool lineup. The Adder (2 or 3 inputs) and the Splitter (2 or 3 outputs) have their 3-way ability built
@@ -36,6 +36,12 @@
  * "?" (pouring nothing) except the 0-glitch, which sits straight above the CPU inside a rectangle "0" drawn from a trace
  * of 0s whose tail points at pin L1. When the CPU switches on, the other glitches show their numbers (and main.ts lets
  * them draw themselves out, see drawout.ts).
+ *
+ * v0.9: the Merger and the Router are gone. The WORMHOLE (top-right tier 2, 27) carries a stream past others: an
+ * entrance (numbers go in its back) and an exit 1–4 squares straight ahead of it, facing the same way (so up to 3
+ * squares in between). A number reaching the middle of the entrance reappears in the middle of the exit and goes on out
+ * of its front. One entrance → one exit; no merging, no sorting. Like the Repeater it only moves numbers, so it never
+ * makes a number "tool-made". Pairing is worked out from the board (wormExitOf / wormEntranceOf), never stored.
  */
 import { DX, DY, leftOf, opposite, rightOf, type Dir } from './dirs';
 import { BIG_CAP, STORY_CAP, clampNum, didClamp, isEven } from './numbers';
@@ -59,9 +65,11 @@ export const UPGRADES = upgradesData as unknown as { tracks: UpgradeTrack[] };
 export const CORNER_SHORT = ['TL', 'TR', 'BR', 'BL'];
 
 /** Every unlockable thing: tools plus the upgrades that change a tool. */
-export const ALL_UNLOCKS = ['adder', 'multiplier', 'subtractor', 'divider', 'splitter', 'merger', 'router', 'repeater', 'mirror', 'negate', 'combine', 'incdec', 'cube', 'square', 'root'];
+export const ALL_UNLOCKS = ['adder', 'multiplier', 'subtractor', 'divider', 'splitter', 'wormhole', 'repeater', 'mirror', 'negate', 'combine', 'incdec', 'cube', 'square', 'root'];
 /** Unlock ids from 0.4 saves / sandbox handicaps that no longer exist (their ability is built in now). */
-export const RETIRED_UNLOCKS = ['adder3', 'splitter3', 'subneg', 'divround'];
+export const RETIRED_UNLOCKS = ['adder3', 'splitter3', 'subneg', 'divround', 'merger', 'router'];
+/** v0.9: how far a wormhole reaches: its exit sits 1–4 squares straight ahead of the entrance (up to 3 squares in between). */
+export const WORM_RANGE = 4;
 
 export const TWO_IN = new Set<BType>(['adder', 'multiplier', 'subtractor', 'divider', 'combine']);
 export const ONE_IN = new Set<BType>(['square', 'cube', 'negate', 'root', 'mirror', 'incdec', 'repeater']);
@@ -75,22 +83,21 @@ export const TOOL_INFO: Record<ToolId, { type: BType; label: string; key: string
   belt: { type: 'belt', label: 'TRACE', key: '1', desc: 'Moves numbers. Drag to draw; start on a glitch to pull.' },
   adder: { type: 'adder', label: 'ADD', key: '2', desc: 'Adds 2 or 3 inputs (left, right, back).' },
   multiplier: { type: 'multiplier', label: 'MULTIPLY', key: '3', desc: 'A × B.' },
-  root: { type: 'root', label: 'ROOT', key: 'Z', desc: 'Digital root: 99 → 18 → 9.' },
+  root: { type: 'root', label: 'ROOT', key: 'V', desc: 'Digital root: 99 → 18 → 9.' },
   mirror: { type: 'mirror', label: 'MIRROR', key: '0', desc: 'Flips the digits: 37 → 73.' },
   splitter: { type: 'splitter', label: 'SPLITTER', key: '6', desc: 'Shares one line out to 2 or 3 sides.' },
-  merger: { type: 'merger', label: 'MERGER', key: '7', desc: 'Weaves up to 3 lines into one.' },
-  router: { type: 'router', label: 'ROUTER', key: '8', desc: 'Sorts numbers to 3 outputs. Click it to set filters.' },
-  incdec: { type: 'incdec', label: '+1 / −1', key: 'V', desc: 'Adds 1 (T: takes 1 away).' },
+  wormhole: { type: 'wormin', label: 'WORMHOLE', key: '7', desc: 'Hops a stream up to 4 squares ahead, over others.' },
+  incdec: { type: 'incdec', label: '+1 / −1', key: 'B', desc: 'Adds 1 (T: takes 1 away).' },
   subtractor: { type: 'subtractor', label: 'SUBTRACT', key: '4', desc: 'A − B (can go negative). T flips to B − A.' },
   repeater: { type: 'repeater', label: 'REPEATER', key: '9', desc: 'Sends every number out twice. Only copies (not a tool).' },
   negate: { type: 'negate', label: 'NEGATE', key: 'N', desc: 'Flips the sign: 7 → −7.' },
   divider: { type: 'divider', label: 'DIVIDE', key: '5', desc: 'A ÷ B, rounded down (T: up). Waits on ÷0.' },
-  combine: { type: 'combine', label: 'COMBINE', key: 'B', desc: 'Glues digits: 4 and 7 → 47. T flips the order.' },
+  combine: { type: 'combine', label: 'COMBINE', key: '8', desc: 'Glues digits: 4 and 7 → 47. T flips the order.' },
   square: { type: 'square', label: 'SQUARE', key: 'X', desc: 'Squares it: 7 → 49.' },
   cube: { type: 'cube', label: 'CUBE', key: 'C', desc: 'Cubes it: 3 → 27.' },
 };
-export const TOOL_ORDER: ToolId[] = ['belt', 'adder', 'multiplier', 'subtractor', 'divider', 'splitter', 'merger', 'router', 'repeater', 'mirror',
-  'negate', 'combine', 'incdec', 'cube', 'square', 'root'];
+export const TOOL_ORDER: ToolId[] = ['belt', 'adder', 'multiplier', 'subtractor', 'divider', 'splitter', 'wormhole', 'combine', 'repeater', 'mirror',
+  'negate', 'incdec', 'root', 'cube', 'square'];
 
 /** Where a tool / upgrade comes from: 'start', 'L1' (Stage 1 Level 1), or a corner tier. */
 export function unlockSource(id: string): { kind: 'start' } | { kind: 'L1' } | { kind: 'corner'; track: number; tier: number } {
@@ -360,7 +367,7 @@ export class World {
     return {
       id: this.nextId++, type, x, y, size, dir, inDir: opposite(dir), token: null,
       a: null, b: null, c: null, out: null, timer: 0, value: 0, outs: [], rr: 0, toggle: 0,
-      mode: 0, filters: [null, null, null], blocked: false, rep: 0, am: false, om: false, lastSide: -1, waitMask: 0, wt: [-9, -9, -9, -9],
+      mode: 0, blocked: false, rep: 0, am: false, om: false, waitMask: 0,
       stamp: -1, tint: null, last: null, flash: -999,
     };
   }
@@ -391,7 +398,7 @@ export class World {
     if (old) {
       if (old.type === info.type && old.dir === dir && (info.type !== 'belt' || old.inDir === inD)) return old;
       if (old.type === 'belt' && info.type === 'belt' && old.token) { keepToken = old.token; keepToken.from = inD; }
-      this.removeBuilding(old);
+      this.removeWithPartner(old);
     }
     const b = this.makeBuilding(info.type, x, y, dir);
     b.inDir = inD;
@@ -408,13 +415,59 @@ export class World {
   removeAt(x: number, y: number): boolean {
     const b = this.get(x, y);
     if (!b || b.type === 'hub' || b.type === 'well') return false;
-    this.removeBuilding(b);
+    this.removeWithPartner(b);
     return true;
+  }
+  /** Remove a building; a wormhole end takes its other end with it (the pair is deleted together). */
+  removeWithPartner(b: Building) {
+    const partner = b.type === 'wormin' ? this.wormExitOf(b) : b.type === 'wormout' ? this.wormEntranceOf(b) : null;
+    this.removeBuilding(b);
+    if (partner) this.removeBuilding(partner);
+  }
+
+  // =============================================================== v0.9 wormholes
+  /** The exit a wormhole entrance sends to: the nearest exit 1–4 squares straight ahead facing the same way (another entrance in between blocks it). */
+  wormExitOf(b: Pick<Building, 'x' | 'y' | 'dir'>): Building | null {
+    for (let k = 1; k <= WORM_RANGE; k++) {
+      const n = this.get(b.x + DX[b.dir] * k, b.y + DY[b.dir] * k);
+      if (n && n.dir === b.dir && n.type === 'wormout') return n;
+      if (n && n.dir === b.dir && n.type === 'wormin') return null;
+    }
+    return null;
+  }
+  /** The entrance that feeds a wormhole exit (the mirror of wormExitOf). */
+  wormEntranceOf(b: Pick<Building, 'x' | 'y' | 'dir'>): Building | null {
+    for (let k = 1; k <= WORM_RANGE; k++) {
+      const n = this.get(b.x - DX[b.dir] * k, b.y - DY[b.dir] * k);
+      if (n && n.dir === b.dir && n.type === 'wormin') return n;
+      if (n && n.dir === b.dir && n.type === 'wormout') return null;
+    }
+    return null;
+  }
+  /** Squares where the exit for an entrance at (x,y) facing `dir` may go: empty floor 1–4 squares straight ahead. */
+  wormReach(x: number, y: number, dir: Dir): [number, number][] {
+    const out: [number, number][] = [];
+    for (let k = 1; k <= WORM_RANGE; k++) {
+      const tx = x + DX[dir] * k, ty = y + DY[dir] * k;
+      const n = this.get(tx, ty);
+      if (n && n.dir === dir && (n.type === 'wormin' || n.type === 'wormout')) break; // would pair with that one instead
+      if (!n && this.canPlace(tx, ty)) out.push([tx, ty]);
+    }
+    return out;
+  }
+  /** Place a wormhole exit (the entrance comes from place('wormhole', …)). */
+  placeWormExit(x: number, y: number, dir: Dir): Building | null {
+    if (!this.canPlace(x, y)) return null;
+    const old = this.get(x, y);
+    if (old) this.removeWithPartner(old);
+    const b = this.makeBuilding('wormout', x, y, dir);
+    this.addBuilding(b);
+    return b;
   }
 
   /**
-   * The whole trace line through a belt square, both ways, up to the next junction (a machine, splitter, merger,
-   * router, well or the CPU). Junctions are not part of the line. Used by Shift + right-click.
+   * The whole trace line through a belt square, both ways, up to the next junction (a machine, splitter, wormhole,
+   * well or the CPU). Junctions are not part of the line. Used by Shift + right-click.
    */
   beltLine(x: number, y: number): Building[] {
     const start = this.get(x, y);
@@ -445,6 +498,7 @@ export class World {
   rotateAt(x: number, y: number): boolean {
     const b = this.get(x, y);
     if (!b || b.type === 'hub' || b.type === 'well') return false;
+    if (b.type === 'wormin' || b.type === 'wormout') return false; // a wormhole's facing is its line: delete and redraw it to turn it
     b.dir = ((b.dir + 1) % 4) as Dir;
     b.inDir = ((b.inDir + 1) % 4) as Dir;
     if (b.token) { b.token.from = ((b.token.from + 1) % 4) as Dir; b.token.out = ((b.token.out + 1) % 4) as Dir; }
@@ -461,12 +515,6 @@ export class World {
   /** The mode a machine runs in (0 or 1; anything else falls back to 0). */
   modeOf(b: Pick<Building, 'type' | 'mode'>): number {
     return HAS_MODE.has(b.type) && b.mode === 1 ? 1 : 0;
-  }
-
-  /** Router filters: set the number for one output (0 left, 1 straight, 2 right); null = everything else. */
-  setFilter(b: Building, i: number, v: number | null) {
-    if (b.type !== 'router') return;
-    b.filters[i] = v === null || !Number.isFinite(v) ? null : clampNum(v, this.cap);
   }
 
   /** Clear floor: removes everything the player built. The CPU, the wells and progress stay. */
@@ -490,22 +538,13 @@ export class World {
   splitOuts(b: Building): Dir[] {
     return [leftOf(b.dir), rightOf(b.dir), b.dir];
   }
-  /** Router outputs: 0 left, 1 straight, 2 right. */
-  routerOuts(b: Pick<Building, 'dir'>): Dir[] { return [leftOf(b.dir), b.dir, rightOf(b.dir)]; }
-  /** Which router outputs may take v: the ones whose filter is v; if none, the blank ("everything else") ones. */
-  routeCands(b: Building, v: number): Dir[] {
-    const outs = this.routerOuts(b);
-    const match = outs.filter((_, i) => b.filters[i] === v);
-    return match.length ? match : outs.filter((_, i) => b.filters[i] === null);
-  }
 
   /** The sides a building can push numbers out of. Wells can be tapped on any side (how many are ACTIVE is `outs`). */
   outputSides(b: Building): Dir[] {
     switch (b.type) {
       case 'splitter': return this.splitOuts(b);
-      case 'router': return this.routerOuts(b);
       case 'well': return [0, 1, 2, 3];
-      case 'hub': case 'sink': return [];
+      case 'hub': case 'sink': case 'wormin': return []; // a wormhole entrance sends to its exit, not to its neighbor
       default: return [b.dir];
     }
   }
@@ -514,8 +553,9 @@ export class World {
     if (!target) return false;
     switch (target.type) {
       case 'belt': return side === target.inDir;
-      case 'merger': return side !== target.dir;
-      case 'splitter': case 'router': case 'square': case 'cube': case 'negate': case 'root': case 'mirror': case 'incdec': case 'repeater': return side === opposite(target.dir);
+      case 'wormin': return side === opposite(target.dir);
+      case 'wormout': return false;
+      case 'splitter': case 'square': case 'cube': case 'negate': case 'root': case 'mirror': case 'incdec': case 'repeater': return side === opposite(target.dir);
       case 'adder': return side === leftOf(target.dir) || side === rightOf(target.dir) || side === opposite(target.dir);
       case 'multiplier': case 'subtractor': case 'divider': case 'combine': return side === leftOf(target.dir) || side === rightOf(target.dir);
       case 'well': return false;
@@ -582,14 +622,14 @@ export class World {
     const k = (t.p - 0.5) / 0.5;
     return [cx + DX[ex] * 0.5 * k, cy + DY[ex] * 0.5 * k];
   }
-  exitDir(b: Building, t: Token): Dir { return b.type === 'splitter' || b.type === 'router' ? t.out : b.dir; }
+  exitDir(b: Building, t: Token): Dir { return b.type === 'splitter' ? t.out : b.dir; }
 
   isConveyor(b: Building | undefined): boolean {
-    return !!b && (b.type === 'belt' || b.type === 'merger' || b.type === 'splitter' || b.type === 'router');
+    return !!b && (b.type === 'belt' || b.type === 'splitter' || b.type === 'wormin' || b.type === 'wormout');
   }
 
   /**
-   * Move the number on a belt / merger / splitter / router. One number per square; a number may not get
+   * Move the number on a belt / splitter / wormhole end. One number per square; a number may not get
    * closer than one square to the number ahead; if the square ahead is full at the edge, it waits.
    * The square ahead is updated first, so a packed line moves together.
    */
@@ -599,9 +639,21 @@ export class World {
     const t = b.token;
     if (!t) return;
     const speed = this.beltSpeed * DT;
-    if ((b.type === 'splitter' || b.type === 'router') && t.p <= 0.5) {
-      const cands = b.type === 'splitter' ? this.splitOuts(b) : this.routeCands(b, t.v);
-      if (!cands.length) { t.p = Math.min(0.5, t.p + speed); return; } // router: nowhere for this number = jam
+    if (b.type === 'wormin') {
+      // the number rides to the middle of the entrance, then jumps to the middle of the exit (if the exit is free)
+      const np = t.p + speed;
+      if (np < 0.5) { t.p = np; return; }
+      t.p = 0.5;
+      const exit = this.wormExitOf(b);
+      if (!exit || exit.token) return; // no exit / the exit is still busy: wait in the entrance
+      t.from = opposite(exit.dir); t.out = exit.dir; t.p = 0.5; t.px = NaN; t.py = NaN;
+      exit.token = t; // same token object: a raw number stays raw, a tool-made one stays tool-made
+      exit.flash = b.flash = this.tick;
+      b.token = null;
+      return;
+    }
+    if (b.type === 'splitter' && t.p <= 0.5) {
+      const cands = this.splitOuts(b);
       if (!cands.includes(t.out)) t.out = cands[0];
       if (!this.sideFree(b, t.out, t.v, t.m)) {
         const alt = cands.find((d) => this.sideFree(b, d, t.v, t.m));
@@ -632,7 +684,7 @@ export class World {
     return true;
   }
 
-  /** Pick the next connected output, in turn, for a number entering a splitter or router. */
+  /** Pick the next connected output, in turn, for a number entering a splitter. */
   private pickOut(target: Building, cands: Dir[]): Dir {
     const conn = (s: Dir) => this.acceptsFrom(this.get(target.x + DX[s], target.y + DY[s]), target.x + DX[s], target.y + DY[s], opposite(s));
     for (let i = 0; i < cands.length; i++) {
@@ -648,27 +700,16 @@ export class World {
         if (side !== target.inDir || target.token) return false;
         this.seat(target, tok, side, over);
         return true;
-      case 'splitter': case 'router': {
+      case 'wormin':
         if (side !== opposite(target.dir) || target.token) return false;
         this.seat(target, tok, side, over);
-        tok.out = this.pickOut(target, target.type === 'splitter' ? this.splitOuts(target) : this.routeCands(target, tok.v));
         return true;
-      }
-      case 'merger': {
-        // Up to 3 inputs (every side but the output). Fair turns: after side S went, the next WAITING side
-        // clockwise from S goes first, so all connected inputs share evenly (not just two of them).
-        if (side === target.dir) return false;
-        target.wt[side] = this.tick;
-        if (target.token) return false;
-        const start = target.lastSide < 0 ? target.dir : target.lastSide;
-        for (let k = 1; k <= 4; k++) {
-          const sd = ((start + k) % 4) as Dir;
-          if (sd === target.dir) continue;
-          if (sd === side) break;
-          if (this.tick - target.wt[sd] <= 1 || this.pendingInto(target, sd)) return false; // that side is waiting and its turn comes first
-        }
-        target.lastSide = side;
+      case 'wormout':
+        return false; // numbers only arrive through its entrance
+      case 'splitter': {
+        if (side !== opposite(target.dir) || target.token) return false;
         this.seat(target, tok, side, over);
+        tok.out = this.pickOut(target, this.splitOuts(target));
         return true;
       }
       case 'adder': case 'multiplier': case 'subtractor': case 'divider': case 'combine':
@@ -691,22 +732,11 @@ export class World {
     }
   }
 
-  /** Is the neighbor on side `sd` holding a number ready to hand into `target` (merger fairness)? */
-  private pendingInto(target: Building, sd: Dir): boolean {
-    const n = this.get(target.x + DX[sd], target.y + DY[sd]);
-    if (!n) return false;
-    const toward = opposite(sd);
-    if (this.isConveyor(n)) return !!n.token && n.token.p >= 0.8 && this.exitDir(n, n.token) === toward;
-    if (isMachine(n.type)) return n.out !== null && n.dir === toward;
-    if (n.type === 'well') return n.out !== null && n.outs.includes(toward);
-    return false;
-  }
-
   private seat(target: Building, tok: Token, side: Dir, over: number) {
     tok.from = side;
     tok.p = Math.min(over, 0.5);
     tok.out = target.dir;
-    target.token = tok; // the same token object moves on, so "tool-made" (m) is kept through splitters, mergers and routers
+    target.token = tok; // the same token object moves on, so "tool-made" (m) is kept through splitters and wormholes
     if (target.type === 'belt') target.tint = null;
   }
 
@@ -957,8 +987,13 @@ export class World {
     let ok = false;
     switch (b.type) {
       case 'belt': ok = from(b.inDir); break;
-      case 'splitter': case 'router': case 'square': case 'cube': case 'negate': case 'root': case 'mirror': case 'incdec': case 'repeater': ok = from(opposite(b.dir)); break;
-      case 'merger': ok = ([0, 1, 2, 3] as Dir[]).some((d) => d !== b.dir && from(d)); break;
+      case 'splitter': case 'square': case 'cube': case 'negate': case 'root': case 'mirror': case 'incdec': case 'repeater': ok = from(opposite(b.dir)); break;
+      case 'wormout': {
+        // fed through its entrance: whatever pushes into the entrance's back
+        const e = this.wormEntranceOf(b);
+        ok = !!e && this.feeds(e.x - DX[e.dir], e.y - DY[e.dir], e.dir, st);
+        break;
+      }
       case 'adder': {
         const slots = this.adderSlots(b);
         ok = slots.length >= 2 && slots.every((d) => from(d));

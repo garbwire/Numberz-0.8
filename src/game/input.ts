@@ -6,10 +6,11 @@
  *  Right click / drag       delete
  *  Shift + right click      delete a whole trace line (both ways, up to the next machine / well / CPU)
  *  Left drag (nothing armed) or middle drag   pan
- *  Left click (nothing armed) on a chip       select it (R rotates it; a router also opens its filters)
+ *  Left click (nothing armed) on a chip       select it (R rotates it)
  *  Wheel                    zoom
  *  Ctrl+Z / Ctrl+Y           undo / redo the last edit (v0.8, see undo.ts)
- *  Q                        copy the hovered tool exactly: type, facing, T mode, router filters (v0.8)
+ *  Q                        copy the hovered tool exactly: type, facing, T mode (v0.8)
+ *  Wormhole (v0.9)          click the entrance square, then a lit square 1–4 ahead for the exit (Esc / right-click cancels)
  */
 import { tripleTap } from './calc';
 import { Camera } from './camera';
@@ -26,9 +27,8 @@ export interface InputHooks {
   toggleHelp(): void;
   closeOverlays(): boolean; // returns true if something was closed
   isModalOpen(): boolean;
-  openRouter(b: Building): void; // click on a router with no tool: edit its filters
   onMode(msg: string): void;     // T pressed: report the new mode
-  onSound?(name: 'place' | 'trace' | 'delete' | 'connect' | 'rotate' | 'click'): void;
+  onSound?(name: 'place' | 'trace' | 'delete' | 'connect' | 'rotate' | 'click' | 'warp'): void;
   onNav?(kind: 'move' | 'zoom'): void;
   toggleMute?(): void;
   toggleGoals?(): void; // G: fold / unfold the goals panel
@@ -36,7 +36,7 @@ export interface InputHooks {
   onUndo?(kind: 'undo' | 'redo', ok: boolean): void; // v0.8: Ctrl+Z / Ctrl+Y result (for a toast / sound)
   /** For Esc: what is open on screen right now. */
   escInfo?(): EscInfo;
-  closePanel?(): void;    // Esc: close the open Settings / router panel / tip
+  closePanel?(): void;    // Esc: close the open Settings / tip
   openSettings?(): void;  // Esc with nothing else to do
 }
 
@@ -47,7 +47,7 @@ export type EscAction = 'none' | 'closeModal' | 'deselect' | 'closePanel' | 'ope
  *  title screen or the stage-complete panel (must press its button) → nothing;
  *  a blocking panel (help, a confirm, sandbox setup) → close it;
  *  a tool armed, the delete tool on, or a machine selected → drop / deselect it;
- *  Settings, a router's filters or a tip open → close it;
+ *  Settings or a tip open → close it;
  *  otherwise → open Settings (Esc again closes it).
  */
 export function escAction(info: EscInfo, armed: boolean, selected: boolean): EscAction {
@@ -104,8 +104,8 @@ export class Input {
   private downY = 0;
   /** Mode for the next Subtractor / Combine / Divider / +1−1 you place (T while one is armed). */
   placeMode: Record<string, number> = { subtractor: 0, combine: 0, divider: 0, incdec: 0 };
-  /** Router filters for the next router you place (set by Q on a router; cleared when you pick the router yourself). */
-  placeFilters: (number | null)[] | null = null;
+  /** v0.9: a wormhole entrance waiting for its exit (the lit squares are where the exit may go). */
+  private wormAt: { x: number; y: number; dir: Dir } | null = null;
   /** Undo / redo history of the player's edits (v0.8). */
   history = new UndoHistory();
 
@@ -143,12 +143,34 @@ export class Input {
       else this.hooks.onDenied(`${TOOL_INFO[t].label} LOCKED: ${lockSentence(t).toUpperCase()}.`);
       return;
     }
+    this.cancelWorm();
     this.tool = this.tool === t ? null : t;
-    this.placeFilters = null;
     this.deleteMode = false;
     if (this.tool) this.selected = null;
   }
-  toggleDelete() { this.deleteMode = !this.deleteMode; if (this.deleteMode) this.tool = null; }
+  toggleDelete() { this.cancelWorm(); this.deleteMode = !this.deleteMode; if (this.deleteMode) this.tool = null; }
+
+  /** The wormhole entrance still waiting for its exit (null if none, or if it was deleted / undone / got an exit). */
+  get wormPending(): { x: number; y: number; dir: Dir } | null {
+    const p = this.wormAt;
+    if (!p) return null;
+    const w = this.world();
+    const b = w.get(p.x, p.y);
+    if (!b || b.type !== 'wormin' || b.dir !== p.dir || w.wormExitOf(b)) { this.wormAt = null; return null; }
+    return p;
+  }
+  /** Squares lit while placing a wormhole exit. */
+  get wormReach(): [number, number][] { const p = this.wormPending; return p ? this.world().wormReach(p.x, p.y, p.dir) : []; }
+  /** Drop a half-built wormhole: the lone entrance goes (as if its placement were undone). */
+  cancelWorm(): boolean {
+    const p = this.wormPending;
+    this.wormAt = null;
+    if (!p) return false;
+    const w = this.world();
+    if (!this.history.discardLast(w, p.x, p.y)) w.removeAt(p.x, p.y);
+    this.hooks.onEdit();
+    return true;
+  }
 
   /** Called every frame: smooth keyboard panning. */
   update(dt: number) {
@@ -180,6 +202,7 @@ export class Input {
     this.updateHover(e.clientX, e.clientY);
     const [tx, ty] = this.hover!;
     if (e.button === 1 || (e.button === 0 && !this.tool && !this.deleteMode)) { this.mode = 'pan'; this.canvas.style.cursor = 'grabbing'; return; }
+    if (e.button === 2 && this.wormPending) { this.cancelWorm(); this.mode = 'none'; this.hooks.onMode('WORMHOLE CANCELLED'); return; }
     if (e.button === 2 && !this.world().get(tx, ty)) {
       // right-click on an empty square: put the tool down
       this.tool = null; this.deleteMode = false;
@@ -220,20 +243,19 @@ export class Input {
       case 'belt': this.extendBelt(tx, ty); break;
       case 'place':
         // dragging with a chip armed stamps copies on new squares
-        if (!this.lastPlaced || this.lastPlaced[0] !== tx || this.lastPlaced[1] !== ty) this.placeChip(tx, ty);
+        if (this.tool !== 'wormhole' && (!this.lastPlaced || this.lastPlaced[0] !== tx || this.lastPlaced[1] !== ty)) this.placeChip(tx, ty);
         break;
     }
   }
 
   private up() {
     this.history.commit(this.world());
-    // a click (not a drag) with no tool: select the chip under the cursor (R rotates it); a router also opens its filters
+    // a click (not a drag) with no tool: select the chip under the cursor (R rotates it)
     if (this.mode === 'pan' && Math.hypot(this.px - this.downX, this.py - this.downY) < 5 && this.hover) {
       const b = this.world().get(...this.hover);
       if (b && b.type !== 'hub' && b.type !== 'well' && b.type !== 'belt') {
         this.selected = b;
         this.hooks.onSound?.('click');
-        if (b.type === 'router') this.hooks.openRouter(b);
       } else this.selected = null;
     }
     this.mode = 'none';
@@ -251,12 +273,33 @@ export class Input {
     const w = this.world();
     this.lastPlaced = [x, y];
     if (!w.canPlace(x, y)) { this.hooks.onDenied(w.get(x, y)?.type === 'well' ? 'GLITCHES CANNOT BE BUILT OVER.' : 'THE CPU OCCUPIES THAT SPACE.'); return; }
+    if (this.tool === 'wormhole') { this.placeWorm(x, y); return; }
     const b = w.place(this.tool!, x, y, this.rot);
     if (!b) return;
     if (HAS_MODE.has(b.type)) b.mode = w.modeOf({ type: b.type, mode: this.placeMode[b.type] ?? 0 });
-    if (b.type === 'router' && this.placeFilters) this.placeFilters.forEach((v, i) => w.setFilter(b, i, v));
     this.hooks.onEdit();
     this.hooks.onSound?.('place');
+  }
+
+  /** Wormhole: the first click places the entrance (facing the current rotation), the second its exit on a lit square. */
+  private placeWorm(x: number, y: number) {
+    const w = this.world();
+    const p = this.wormPending;
+    if (p) {
+      if (!w.wormReach(p.x, p.y, p.dir).some(([a, b]) => a === x && b === y)) {
+        this.hooks.onDenied('THE EXIT GOES ON A LIT SQUARE: 1–4 SQUARES STRAIGHT AHEAD OF THE ENTRANCE (ESC CANCELS).');
+        return;
+      }
+      if (w.placeWormExit(x, y, p.dir)) { this.wormAt = null; this.hooks.onEdit(); this.hooks.onSound?.('warp'); this.hooks.onMode('WORMHOLE LINKED'); }
+      return;
+    }
+    if (!w.wormReach(x, y, this.rot).length) { this.hooks.onDenied('NO ROOM FOR AN EXIT: A WORMHOLE NEEDS AN EMPTY SQUARE 1–4 AHEAD (R TURNS IT).'); return; }
+    const b = w.place('wormhole', x, y, this.rot);
+    if (!b) return;
+    this.wormAt = { x, y, dir: this.rot };
+    this.hooks.onEdit();
+    this.hooks.onSound?.('place');
+    this.hooks.onMode('NOW CLICK A LIT SQUARE FOR THE EXIT');
   }
 
   // ---------------------------------------------------------------- traces
@@ -327,7 +370,7 @@ export class Input {
       const info = this.hooks.escInfo?.() ?? { splash: false, level: false, modal: this.hooks.isModalOpen(), panel: false };
       const act = escAction(info, !!this.tool || this.deleteMode, !!this.selected);
       if (act === 'closeModal') this.hooks.closeOverlays();
-      else if (act === 'deselect') { this.tool = null; this.deleteMode = false; this.selected = null; }
+      else if (act === 'deselect') { this.cancelWorm(); this.tool = null; this.deleteMode = false; this.selected = null; }
       else if (act === 'closePanel') this.hooks.closePanel?.();
       else if (act === 'openSettings') this.hooks.openSettings?.();
       return;
@@ -345,7 +388,7 @@ export class Input {
     if (k === 'r') {
       const w = this.world();
       if (this.selected && !w.buildings.has(this.selected)) this.selected = null;
-      if (this.tool) this.rot = rotateCW(this.rot);
+      if (this.tool) { if (!this.wormPending) this.rot = rotateCW(this.rot); } // a half-built wormhole keeps its line
       else {
         this.history.begin(w);
         if (this.selected && w.rotateAt(this.selected.x, this.selected.y)) { this.hooks.onEdit(); this.hooks.onSound?.('rotate'); }
@@ -398,22 +441,22 @@ export class Input {
 
   /**
    * Q: copy whatever is under the cursor EXACTLY (v0.8): the same tool, the same facing, its T mode (A − B / B − A,
-   * round down / up, +1 / −1, A‖B / B‖A) and a router's filters. The next ones you place come out identical.
+   * round down / up, +1 / −1, A‖B / B‖A). The next ones you place come out identical. On either end of a wormhole it
+   * picks up the Wormhole facing the same way.
    */
   pipette(): boolean {
     if (!this.hover) return false;
     const w = this.world();
     const b = w.get(...this.hover);
     if (!b || b.type === 'hub' || b.type === 'well') { this.tool = null; return false; }
-    const t = TOOL_ORDER.find((id) => TOOL_INFO[id].type === b.type);
+    const t: ToolId | undefined = b.type === 'wormout' ? 'wormhole' : TOOL_ORDER.find((id) => TOOL_INFO[id].type === b.type);
     if (!t) return false;
     this.tool = null;
     this.selectTool(t);
     if ((this.tool as ToolId | null) !== t) return false; // locked (e.g. a handicapped tool)
     this.rot = b.dir;
     if (HAS_MODE.has(b.type)) this.placeMode[t] = w.modeOf(b);
-    if (b.type === 'router') this.placeFilters = [...b.filters];
-    const extra = HAS_MODE.has(b.type) ? ` · ${modeName(b.type, w.modeOf(b))}` : b.type === 'router' && b.filters.some((f) => f !== null) ? ' · SAME FILTERS' : '';
+    const extra = HAS_MODE.has(b.type) ? ` · ${modeName(b.type, w.modeOf(b))}` : '';
     this.hooks.onMode(`COPIED ${TOOL_INFO[t].label}${extra}`);
     return true;
   }

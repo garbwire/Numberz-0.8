@@ -1,5 +1,5 @@
 {
-  "_doc": "Corner unlock ladders (v0.5, approved by Chris Nov 27 2026). Tiers go in order per corner and carry over between stages. Only numbers MADE by a tool count. Typed targets: even, odd. The corners switch on when Stage 1 Level 1 (the raw 0) first flows; that also unlocks the Adder (2 or 3 inputs built in).",
+  "_doc": "Corner unlock ladders (v0.5, approved by Chris Nov 27 2026; v0.9: the Wormhole replaces Merger + Router at top-right tier 2). Tiers go in order per corner and carry over between stages. Only numbers MADE by a tool count. Typed targets: even, odd. The corners switch on when Stage 1 Level 1 (the raw 0) first flows; that also unlocks the Adder (2 or 3 inputs built in).",
   "tracks": [
     { "id": "tl", "corner": "top-left", "name": "TOP-LEFT",
       "tiers": [
@@ -9,7 +9,7 @@
     { "id": "tr", "corner": "top-right", "name": "TOP-RIGHT",
       "tiers": [
         { "target": 9, "count": 5, "unlocks": ["splitter"], "reward": "Splitter (2 or 3 outputs)" },
-        { "target": 27, "count": 10, "unlocks": ["merger", "router"], "reward": "Merger + Router" },
+        { "target": 27, "count": 10, "unlocks": ["wormhole"], "reward": "Wormhole (hop a stream over others)" },
         { "target": 73, "count": 15, "unlocks": ["incdec"], "reward": "+1 / −1 (T switches)" } ] },
     { "id": "br", "corner": "bottom-right", "name": "BOTTOM-RIGHT",
       "tiers": [

@@ -21,7 +21,7 @@ function rig(info: Partial<EscInfo> = {}) {
   const calls: string[] = [];
   const hooks: InputHooks = {
     onEdit: () => {}, onDenied: (m) => calls.push('denied:' + m), togglePause: () => calls.push('pause'), toggleHelp: () => calls.push('help'),
-    closeOverlays: () => { calls.push('closeModal'); return true; }, isModalOpen: () => !!info.modal, openRouter: () => {}, onMode: () => {},
+    closeOverlays: () => { calls.push('closeModal'); return true; }, isModalOpen: () => !!info.modal, onMode: () => {},
     toggleMute: () => calls.push('mute'), toggleGoals: () => calls.push('goals'),
     escInfo: () => ({ splash: false, level: false, modal: false, panel: false, ...info }),
     closePanel: () => calls.push('closePanel'), openSettings: () => calls.push('openSettings'),
@@ -35,7 +35,7 @@ function rig(info: Partial<EscInfo> = {}) {
 describe('0.6 hotkeys', () => {
   it('number keys 1–0 and letter keys N B V C X Z pick the tools in toolbar order', () => {
     const want: [string, ToolId][] = [['1', 'belt'], ['2', 'adder'], ['3', 'multiplier'], ['4', 'subtractor'], ['5', 'divider'], ['6', 'splitter'],
-      ['7', 'merger'], ['8', 'router'], ['9', 'repeater'], ['0', 'mirror'], ['n', 'negate'], ['b', 'combine'], ['v', 'incdec'], ['c', 'cube'], ['x', 'square'], ['z', 'root']];
+      ['7', 'wormhole'], ['8', 'combine'], ['9', 'repeater'], ['0', 'mirror'], ['n', 'negate'], ['b', 'incdec'], ['v', 'root'], ['c', 'cube'], ['x', 'square']];
     const { input, press } = rig();
     for (const [k, t] of want) { press(k); expect(input.tool, k).toBe(t); press(k); expect(input.tool).toBeNull(); }
     expect(want.map(([, t]) => t)).toEqual(TOOL_ORDER);
@@ -108,7 +108,7 @@ describe('0.5 → 0.6 saves', () => {
     const w = new World(5); w.unlockAll();
     w.place('root', 40, 40, 1, undefined, true);
     const d = JSON.parse(JSON.stringify(serialize(w, new Camera())));
-    expect(d.version).toBe(7); // v0.8 writes v7
+    expect(d.version).toBe(8); // v0.9 writes v8
     expect(d.buildings.find((b: { t: string }) => b.t === 'root')).toBeTruthy();
   });
 });

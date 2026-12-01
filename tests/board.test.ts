@@ -95,7 +95,7 @@ describe('sandbox boards', () => {
 
   it('a sandbox World: all 4 outputs, everything unlocked (or earned), handicaps switch tools off', () => {
     const w = new World(3);
-    w.setupSandbox({ ...DEFAULT_SANDBOX, hub: 6, disabled: ['multiplier', 'router'] });
+    w.setupSandbox({ ...DEFAULT_SANDBOX, hub: 6, disabled: ['multiplier', 'wormhole'] });
     expect(w.mode).toBe('sandbox');
     expect(w.hub.size).toBe(6);
     expect(w.goals.length).toBe(16);
@@ -104,7 +104,7 @@ describe('sandbox boards', () => {
     expect(w.isUnlocked('combine') && w.isUnlocked('repeater') && w.isUnlocked('mirror')).toBe(true);
     expect(w.cornersShown).toBe(false); // every tool picked in setup: no corner goals to show
     expect(w.isUnlocked('multiplier')).toBe(false);
-    expect(w.isUnlocked('router')).toBe(false);
+    expect(w.isUnlocked('wormhole')).toBe(false);
     expect(w.rawOk(0)).toBe(false); // no raw numbers at all in sandbox
     const e = new World(3);
     e.setupSandbox({ ...DEFAULT_SANDBOX, tools: 'corners' });

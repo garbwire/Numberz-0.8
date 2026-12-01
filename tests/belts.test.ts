@@ -88,27 +88,6 @@ describe('belts', () => {
     expect(down.value).toBeGreaterThan(15);
   });
 
-  it('merger takes turns between two lines', () => {
-    const w = fresh();
-    put(w, 'well1', 10, 8, 2);
-    line(w, 10, 9, 2, 1);
-    put(w, 'well5', 8, 10, 1);
-    line(w, 9, 10, 1, 1);
-    put(w, 'merger', 10, 10, 2); // facing down; inputs from up (back) and left
-    line(w, 10, 11, 2, 2);
-    const seen: number[] = [];
-    const hubStub = put(w, 'sink', 10, 13, 0);
-    void hubStub;
-    for (let i = 0; i < 60 * 30; i++) {
-      w.step();
-      const b = w.get(10, 12)!;
-      if (b.token && b.token.p < 0.05 && seen.length < 40) seen.push(b.token.v);
-    }
-    const ones = seen.filter((v) => v === 1).length;
-    const fives = seen.filter((v) => v === 5).length;
-    expect(ones).toBeGreaterThan(5);
-    expect(fives).toBeGreaterThan(5);
-  });
 
   it('removing a belt removes its number and leaves the rest', () => {
     const w = fresh();

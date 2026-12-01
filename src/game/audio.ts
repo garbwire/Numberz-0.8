@@ -3,16 +3,19 @@
  * no sound files, nothing to buy or license.
  *
  *  - Sound effects: short retro "digital" blips (place, delete, connect, stream live, level, stage,
- *    refused, corner unlock, tip).
+ *    refused, corner unlock, tip). v0.9: a startup chime when a game begins, a power-up sweep the first time the CPU
+ *    switches on, and for a stage's final stream a rising build-up (through the hold) that ends in a big payoff.
  *  - Music: a soft ambient loop. A slow pad, a gentle arpeggio with an echo, and a "rain" texture
  *    (faint filtered noise plus random high droplet pings, like falling digits).
  *
  * Browsers only allow sound after the player clicks or presses a key, so nothing plays until unlock().
  */
-export type Sfx = 'place' | 'trace' | 'delete' | 'connect' | 'live' | 'level' | 'stage' | 'error' | 'unlock' | 'tip' | 'click' | 'notice' | 'rotate';
+export type Sfx = 'place' | 'trace' | 'delete' | 'connect' | 'live' | 'level' | 'stage' | 'error' | 'unlock' | 'tip' | 'click' | 'notice' | 'rotate'
+  | 'startup' | 'powerup' | 'buildup' | 'payoff' | 'warp'; // v0.9: game start, CPU first power-up, a stage's final stream (build-up → payoff), wormhole
 
 const A_MINOR = [0, 3, 5, 7, 10]; // minor pentatonic steps
 const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
+const n2 = midi;
 // chord roots (A minor, F, C, G) and their tones as MIDI numbers
 const CHORDS = [[57, 60, 64, 69], [53, 57, 60, 65], [48, 55, 60, 64], [55, 59, 62, 67]];
 const STEP = 60 / 84 / 2; // eighth notes at 84 BPM
@@ -31,6 +34,9 @@ export class GameAudio {
   private vol = { music: 0.45, sfx: 0.7, muted: false };
 
   get started(): boolean { return !!this.ctx; }
+  /** Every effect asked for, newest last (the play-test reads it; muted ones are marked). */
+  readonly played: string[] = [];
+  private riser: { o: OscillatorNode[]; g: GainNode } | null = null;
 
   /** Call from a click / key handler: creates the audio engine and starts the music. */
   unlock() {
@@ -169,6 +175,9 @@ export class GameAudio {
 
   /** Play an effect (quietly rate-limited so a long drag or a jam doesn't machine-gun). */
   play(name: Sfx) {
+    if (this.played.length > 200) this.played.splice(0, 100);
+    this.played.push(this.vol.muted ? `${name}:muted` : name);
+    if (name === 'payoff' || name === 'stage') this.stopRiser(name === 'payoff');
     if (!this.ctx || this.vol.muted) return;
     const now = performance.now();
     const gap = { trace: 45, error: 450, place: 40, delete: 50, live: 150, click: 30, rotate: 60 }[name as string] ?? 0;
@@ -194,9 +203,74 @@ export class GameAudio {
         this.hiss(0.5, 8000, 0.04, 0.05);
         break;
       case 'tip': this.tone(n(84), 0.6, 'sine', 0.09); this.tone(n(91), 0.7, 'sine', 0.06, 0.12); break;
+      case 'startup': {
+        // boot chime: a low hum swelling up, a quick ascending data chirp, then a soft bright chord
+        this.tone(n(45), 1.1, 'sawtooth', 0.05, 0, n(57));
+        this.hiss(0.5, 2500, 0.05, 0.05);
+        [57, 64, 69, 76].forEach((m, i) => this.tone(n(m), 0.09, 'square', 0.05, 0.25 + i * 0.06));
+        [69, 76, 81].forEach((m) => this.tone(n(m), 1.3, 'sine', 0.07, 0.55));
+        break;
+      }
+      case 'powerup': {
+        // the CPU powering on: a rising sweep, a "clunk", then a wide major chord with a shimmer
+        this.tone(80, 0.9, 'sawtooth', 0.09, 0, 640);
+        this.tone(120, 0.9, 'square', 0.04, 0, 960);
+        this.hiss(0.8, 4000, 0.06, 0.1);
+        this.tone(n(33), 0.35, 'sine', 0.22, 0.9, n(28));
+        [57, 61, 64, 69, 73, 76].forEach((m) => this.tone(n(m), 1.8, 'triangle', 0.06, 0.95));
+        for (let i = 0; i < 8; i++) this.tone(n(88 + A_MINOR[i % 5] + (i >= 5 ? 12 : 0)), 0.2, 'sine', 0.05, 1.0 + i * 0.06);
+        break;
+      }
+      case 'buildup': this.startRiser(); break;
+      case 'payoff': {
+        // big finish: a boom, a fanfare run, a held wide chord and a sparkle tail
+        this.tone(n(33), 0.9, 'sine', 0.3, 0, n(24));
+        this.hiss(0.9, 1200, 0.12);
+        this.hiss(1.4, 9000, 0.05, 0.1);
+        [57, 64, 69, 73, 76, 81].forEach((m) => this.tone(n(m), 2.6, 'triangle', 0.07, 0.05));
+        [57, 64, 69, 76, 81, 88, 93].forEach((m, i) => this.tone(n(m), 0.22, 'square', 0.06, 0.1 + i * 0.07));
+        [45, 52, 57].forEach((m) => this.tone(n(m), 2.8, 'sawtooth', 0.035, 0.6));
+        for (let i = 0; i < 12; i++) this.tone(n(93 + A_MINOR[i % 5] + (i % 2) * 12), 0.25, 'sine', 0.04, 0.7 + i * 0.09);
+        break;
+      }
+      case 'warp': this.tone(1400, 0.16, 'sine', 0.06, 0, 300); this.tone(300, 0.16, 'sine', 0.05, 0.05, 1400); break;
       case 'notice': this.tone(n(79), 0.16, 'triangle', 0.1); this.tone(n(74), 0.24, 'triangle', 0.1, 0.13); break;
     }
   }
+
+  /**
+   * A stage's final stream went live: a rising build-up that lasts through the hold (about `secs` seconds).
+   * It ends in the payoff when the stage completes, or fades out if a stream breaks first (stopRiser).
+   */
+  private startRiser(secs = 5) {
+    const ctx = this.ctx!;
+    this.stopRiser(false);
+    const t = ctx.currentTime;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.09, t + secs);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(300, t); lp.frequency.exponentialRampToValueAtTime(5000, t + secs);
+    lp.connect(g); g.connect(this.sfxBus);
+    const o: OscillatorNode[] = [];
+    for (const [f, type] of [[110, 'sawtooth'], [165, 'sawtooth'], [220, 'square']] as [number, OscillatorType][]) {
+      const x = ctx.createOscillator(); x.type = type;
+      x.frequency.setValueAtTime(f, t); x.frequency.exponentialRampToValueAtTime(f * 4, t + secs);
+      x.connect(lp); x.start(t); x.stop(t + secs + 3);
+      o.push(x);
+    }
+    // a ticking pulse that speeds up
+    for (let k = 0, at = 0; at < secs; k++) { this.tone(n2(81 + (k % 3) * 2), 0.05, 'square', 0.04, at); at += Math.max(0.08, 0.5 - k * 0.03); }
+    this.riser = { o, g };
+  }
+  /** End the build-up: cut straight into the payoff, or fade it out (a stream broke during the hold). */
+  stopRiser(cut = false) {
+    if (!this.riser || !this.ctx) { this.riser = null; return; }
+    const t = this.ctx.currentTime;
+    this.riser.g.gain.cancelScheduledValues(t);
+    this.riser.g.gain.setTargetAtTime(0, t, cut ? 0.02 : 0.25);
+    for (const o of this.riser.o) { try { o.stop(t + (cut ? 0.1 : 1.2)); } catch { /* already stopped */ } }
+    this.riser = null;
+  }
+  get riserOn(): boolean { return !!this.riser; }
 
   stop() { if (this.timer) clearInterval(this.timer); void this.ctx?.close(); this.ctx = null; }
 }
