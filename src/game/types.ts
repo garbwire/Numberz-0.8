@@ -60,6 +60,6 @@ export interface Building {
   stamp: number;        // tick number of the last update (update-order bookkeeping)
   tint: string | null;  // belts: a hint of the color of the last number that passed
   last: MachineOp | null;
-  flash: number;        // tick of the last delivery / event (for glow pulses)
+  flash: number;        // tick of the last delivery / event (for highlight pulses)
   auto?: boolean;       // v0.8: a trace the game drew (glitch digits, the Stage 1 "0"): not counted as the player's parts in scores
 }

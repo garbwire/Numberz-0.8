@@ -1,6 +1,5 @@
 /**
- * Token pictures. Drawing glow (shadowBlur) for hundreds of tokens every frame is slow,
- * so each number 0-99 is drawn ONCE into a small offscreen canvas at the current zoom,
+ * Token pictures. Each number 0-99 is drawn ONCE into a small offscreen canvas at the current zoom,
  * then stamped with drawImage. That keeps hundreds of tokens smooth.
  *
  * Shape cues (not color alone):  even = smooth circle ring,  odd = squared ring,
@@ -14,7 +13,7 @@ export const FONT = "'Cascadia Mono', 'Cascadia Code', Consolas, 'SF Mono', Menl
 export const TOKEN_R = 0.34; // ring radius in tiles
 
 /** Draw a token centered at (cx, cy) with ring radius r (pixels) on any 2D context. */
-export function drawTokenShape(g: CanvasRenderingContext2D, v: number, cx: number, cy: number, r: number, glow = true, off = false) {
+export function drawTokenShape(g: CanvasRenderingContext2D, v: number, cx: number, cy: number, r: number, off = false) {
   const zero = v === 0 && off; // only the OFF 0 is drawn dim; a live 0 is bright white
   const color = zero ? OFF_ZERO_COLOR : colorFor(v);
   const neg = v < 0;
@@ -45,7 +44,6 @@ export function drawTokenShape(g: CanvasRenderingContext2D, v: number, cx: numbe
   g.strokeStyle = color;
   g.globalAlpha = zero ? 0.55 : 1;
   g.lineWidth = Math.max(1, r * 0.13);
-  if (glow && !zero) { g.shadowColor = color; g.shadowBlur = r * 0.7; }
   if (neg) g.setLineDash([r * 0.32, r * 0.2]);
   ring();
   g.stroke();
@@ -66,10 +64,8 @@ export function drawTokenShape(g: CanvasRenderingContext2D, v: number, cx: numbe
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = zero ? '#6f8f78' : color;
-  if (glow && !zero) g.shadowBlur = r * 0.55;
   g.fillText(txt, cx, cy + r * 0.1);
-  // white-hot center stroke for extra contrast on bright digits
-  g.shadowBlur = 0;
+  // brighter center stroke for extra contrast on bright digits
   g.globalAlpha = zero ? 0.25 : 0.55;
   g.fillStyle = '#ffffff';
   g.font = `700 ${fs}px ${FONT}`;
@@ -85,18 +81,16 @@ export function hexA(hex: string, a: number): string {
 
 export class SpriteCache {
   private bucketPx = -1;
-  private glow = true;
   private cap = -1;
   private sprites = new Map<number, HTMLCanvasElement>();
   size = 0; // sprite canvas size in device pixels
 
   /** Get the sprite for value v when one tile is `tilePx` device pixels wide. */
-  get(v: number, tilePx: number, glow: boolean, off = false): HTMLCanvasElement {
+  get(v: number, tilePx: number, off = false): HTMLCanvasElement {
     // re-draw only when zoom changes by more than ~8% (or the color scale changes: 999 mode)
     const bucket = Math.round(Math.log(tilePx) / Math.log(1.08));
-    if (bucket !== this.bucketPx || glow !== this.glow || getColorCap() !== this.cap) {
+    if (bucket !== this.bucketPx || getColorCap() !== this.cap) {
       this.bucketPx = bucket;
-      this.glow = glow;
       this.cap = getColorCap();
       this.sprites.clear();
       const px = Math.pow(1.08, bucket);
@@ -109,7 +103,7 @@ export class SpriteCache {
       s = document.createElement('canvas');
       s.width = s.height = this.size;
       const g = s.getContext('2d')!;
-      drawTokenShape(g, v, this.size / 2, this.size / 2, px * TOKEN_R, glow, off);
+      drawTokenShape(g, v, this.size / 2, this.size / 2, px * TOKEN_R, off);
       this.sprites.set(k, s);
     }
     return s;

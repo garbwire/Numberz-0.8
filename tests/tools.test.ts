@@ -85,7 +85,7 @@ describe('tool math', () => {
     expect(new Set(keys).size).toBe(TOOL_ORDER.length);
     for (const k of 'WASDRTGHFQPKM') expect(keys).not.toContain(k);
     expect(TOOL_INFO.adder.label).toBe('ADD');
-    expect(TOOL_INFO.root.label).toBe('ROOT');
+    expect(TOOL_INFO.root.label).toBe('SUM');
     const w = fresh();
     expect(w.beltSpeed).toBe(2);
     expect(w.craftTime).toBe(0.5);

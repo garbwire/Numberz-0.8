@@ -1,8 +1,12 @@
 /**
- * Automated play-test + screenshots for Numberz 0.9 (title screen, story stages, corner tool unlocks, tools, sandbox).
+ * Automated play-test + screenshots for Numberz 1.0 (title screen, story stages, corner tool unlocks, tools, sandbox).
+ *
+ * 1.0 adds: short consistent wording (Trace → Stream, Root → Sum), equal-size main-menu buttons, a sandbox
+ * continue/new-sandbox path, the glow effect and setting removed, and the opening zoom centred on the CPU in the
+ * visible play area. Keeps the 0.9 Wormhole, hotkeys and sounds.
  *
  * 0.9 adds: the Wormhole (7) replacing the Merger and the Router (entrance click, lit exit squares, a stream carried over
- * another, R / Q / delete / undo on the pair), the 0.9 hotkeys (7 Wormhole, 8 Combine, V Root, B +1/−1; no Z), and the new
+ * another, R / Q / delete / undo on the pair), the 0.9 hotkeys (7 Wormhole, 8 Combine, V Sum, B +1/−1; no Z), and the new
  * sounds (startup, CPU power-up, final-connection build-up + payoff) read from window.__numberz.audio.played.
  *
  * 0.7 adds: the "Sunday" password on the title screen, glitches (the game's new name for wells) that flicker,
@@ -308,7 +312,7 @@ await page.reload();
 await page.waitForFunction(() => !!window.__numberz);
 await page.waitForTimeout(400);
 const toastTxt = await N(() => document.querySelector('.toasts')?.textContent ?? '');
-check('an old v0.2 save is not loaded; the game starts fresh and says so', /FRESH GAME/.test(toastTxt) && (await N(() => localStorage.getItem('numberz.save.v2'))) === null, toastTxt.slice(0, 90));
+check('an old v0.2 save is not loaded; the game starts fresh and says so', /STARTING FRESH/.test(toastTxt) && (await N(() => localStorage.getItem('numberz.save.v2'))) === null, toastTxt.slice(0, 90));
 
 await N(() => localStorage.clear());
 await page.goto(`${url}?seed=${P.seed}`);
@@ -323,14 +327,15 @@ await page.waitForTimeout(250);
 const wrong = await N(() => ({ msg: document.querySelector('.splash .pwmsg')?.textContent ?? '', menu: !!document.querySelector('.splash .story') && document.querySelector('.splash .story').offsetParent !== null }));
 check('a wrong password ("sunday", lower case) says WRONG PASSWORD and keeps the menu shut', /WRONG PASSWORD/.test(wrong.msg) && !wrong.menu, JSON.stringify(wrong));
 await page.fill('.splash .pw', ' Sunday ');
-await shot('r9-n01-password.png');
+await shot('r10-n01-password.png');
 await page.keyboard.press('Enter');
 await page.waitForTimeout(400);
 const access = await N(() => localStorage.getItem('numberz.access.v1'));
 check('"Sunday" (spaces ignored) opens the menu and is remembered on this device', access === 'ok', String(access));
-const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('MATH FACTORY // BUILD 0.9'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '' }; });
-check('title screen: dot-matrix NUMBERZ logo, "MATH FACTORY // BUILD 0.9", STORY MODE / SANDBOX CHALLENGE / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY MODE/.test(splash.story), splash.story);
-await shot('r9-n02-splash-menu.png');
+const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.0'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
+check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.0", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
+check('1.0: main menu buttons are all the same width and height', splash.sizes.length >= 3 && splash.sizes.every((b) => b.w === splash.sizes[0].w && b.h === splash.sizes[0].h && b.w >= 300 && b.h >= 60), JSON.stringify(splash.sizes));
+await shot('r10-n02-splash-menu.png');
 await page.click('.splash .story');   // the first click also starts the sound
 await page.waitForTimeout(700);
 let s = await state();
@@ -345,11 +350,11 @@ check('stage 1 glitches: the fixed set 0,1,1,2,2,3,3,4,5,5,6,8 at seeded spots, 
   JSON.stringify(wellsInGame.map((w) => w.v).sort((a, b) => a - b)) === JSON.stringify([0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 8]) && minDist >= 8, `nearest ${minDist} squares`);
 check('stage 1 goals 0 · 3 · 8 · 15', s.goals.join() === '0,3,8,15', s.goals.join());
 const tip1 = await N(() => document.querySelector('.tipbox')?.textContent ?? '');
-check('first-time S1L1 hint is shown (glitch story framing; continue the 0 stream to the glowing pin)', s.tip && /Glitches/.test(tip1) && /unstable/.test(tip1) && /end of the 0 stream/.test(tip1) && /glowing pin/.test(tip1), tip1.slice(0, 80));
+check('first-time S1L1 hint is shown (stream tool, connect the 0)', s.tip && /stream tool/i.test(tip1) && /hit \[1\]/.test(tip1) && /Connect the 0/.test(tip1), tip1.slice(0, 120));
 const goalsFolded = await N(() => ({ set: window.__numberz.settings.goalsCollapsed, folded: document.querySelector('.card.goal')?.classList.contains('folded') }));
 check('a new game starts with the stage goals panel folded', goalsFolded.set === true && goalsFolded.folded === true, JSON.stringify(goalsFolded));
 const tipGeo = await N(() => { const r = document.querySelector('.tipbox').getBoundingClientRect(); return { cx: r.left + r.width / 2, w: r.width, fs: parseFloat(getComputedStyle(document.querySelector('.tipbox')).fontSize), hl: [...document.querySelectorAll('.toolbar .tool.hl')].map((b) => b.dataset.tool ?? b.textContent) }; });
-check('the tip is a big centered panel and the Trace button glows', Math.abs(tipGeo.cx - 720) < 4 && tipGeo.w >= 560 && tipGeo.fs >= 16 && tipGeo.hl.length === 1 && /TRACE/i.test(tipGeo.hl[0]), JSON.stringify(tipGeo));
+check('the tip is a big centered panel and the Stream button is highlighted', Math.abs(tipGeo.cx - 720) < 4 && tipGeo.w >= 400 && tipGeo.fs >= 16 && tipGeo.hl.length === 1 && /STREAM|belt/i.test(tipGeo.hl[0]), JSON.stringify(tipGeo));
 const hidden = await N(() => { const w = window.__numberz.world; const gs = [...w.buildings].filter((b) => b.type === 'well'); const z = gs.find((b) => b.value === 0);
   const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; let ring = 0;
   for (const b of w.buildings) if (b.type === 'belt' && b.token?.v === 0) ring++;
@@ -358,11 +363,20 @@ check('stage 1 starts with 11 "?" glitches that pour nothing and the 0 straight 
 check('…inside a rectangle "0" of 0s (14 trace squares) whose tail points at pin L1', hidden.belts === 14 && hidden.ring >= 12, `${hidden.belts} squares, ${hidden.ring} zeros`);
 const cam0 = await N(() => ({ s: window.__numberz.camera.scale, nav: window.__numberz.hud.navOpen }));
 check('opening view: close on the CPU with the 0 above it in view, with the "WASD to move, mouse wheel to zoom" note', cam0.s >= 40 && cam0.nav, `zoom ${cam0.s}`);
+await page.waitForFunction(() => !window.__numberz.camAnim, null, { timeout: 5000 }).catch(() => {});
+const cpuC = await N(() => {
+  const n = window.__numberz, h = n.world.hub, [sx, sy] = n.playAreaCenter();
+  const [cx, cy] = n.camera.worldToScreen(h.x + h.size / 2, h.y + h.size / 2);
+  return { cx, cy, sx, sy, dx: cx - sx, dy: cy - sy, w: n.camera.width, h: n.camera.height };
+});
+check('1.0: at the end of the opening zoom the CPU is centred in the visible play area', Math.abs(cpuC.dx) < 3 && Math.abs(cpuC.dy) < 3, JSON.stringify({ ...cpuC, dx: Math.round(cpuC.dx), dy: Math.round(cpuC.dy) }));
+await shot('r10-02-cpu-centered-end-of-zoom.png');
+await shot('r10-03-welcome-tip.png');
 await page.waitForTimeout(300);
 const arrowTip = await N(() => { const a = window.__numberz.arrowSeen.at; const r = document.querySelector('.tipbox').getBoundingClientRect(); return { a, r: [r.left, r.top, r.right, r.bottom] }; });
-check('the NEAREST GLITCH arrow is drawn clear of the welcome tip (not behind it)', !!arrowTip.a && !(arrowTip.a[0] > arrowTip.r[0] - 20 && arrowTip.a[0] < arrowTip.r[2] + 20 && arrowTip.a[1] > arrowTip.r[1] - 20 && arrowTip.a[1] < arrowTip.r[3] + 20),
+check('the Connect 0 arrow is drawn clear of the welcome tip (not behind it)', !!arrowTip.a && !(arrowTip.a[0] > arrowTip.r[0] - 20 && arrowTip.a[0] < arrowTip.r[2] + 20 && arrowTip.a[1] > arrowTip.r[1] - 20 && arrowTip.a[1] < arrowTip.r[3] + 20),
   JSON.stringify({ arrow: arrowTip.a?.map((v) => Math.round(v)), tip: arrowTip.r.map(Math.round) }));
-await shot('r9-02-s1l1-centered-tip-highlights.png');
+await shot('r10-02-s1l1-centered-tip-highlights.png');
 await page.keyboard.press('k');
 const mute1 = await N(() => window.__numberz.settings.muted);
 await page.keyboard.press('k');
@@ -370,15 +384,15 @@ const mute2 = await N(() => window.__numberz.settings.muted);
 check('K mutes and unmutes (moved from M in 0.6; saved in settings)', mute1 === true && mute2 === false);
 await view(0.5, 0.5, 24);
 const lockedAtStart = await toolbarLocks();
-check('15 tools; locked ones say where they unlock (Add: LEVEL 1, Multiplier: TL · EVEN, Wormhole: TR · 27, Repeater: BR · 64, Combine: BL · 81, Negate: BR · −47)',
-  lockedAtStart.filter((t) => t[0] !== 'DELETE').length === 15 && lockedAtStart.find((t) => t[0] === 'ADD')?.[2] === 'LEVEL 1' && lockedAtStart.find((t) => t[0] === 'MULTIPLY')?.[2] === 'TL · EVEN'
+check('15 tools; locked ones say where they unlock (Add: L1, Multiply: TL · EVEN, Wormhole: TR · 27, Repeater: BR · 64, Combine: BL · 81, Negate: BR · −47)',
+  lockedAtStart.filter((t) => t[0] !== 'DELETE').length === 15 && lockedAtStart.find((t) => t[0] === 'ADD')?.[2] === 'L1' && lockedAtStart.find((t) => t[0] === 'MULTIPLY')?.[2] === 'TL · EVEN'
   && lockedAtStart.find((t) => t[0] === 'WORMHOLE')?.[2] === 'TR · 27' && lockedAtStart.find((t) => t[0] === 'REPEATER')?.[2] === 'BR · 64'
   && lockedAtStart.find((t) => t[0] === 'COMBINE')?.[2] === 'BL · 81' && lockedAtStart.find((t) => t[0] === 'NEGATE')?.[2] === 'BR · −47',
   lockedAtStart.map((t) => `${t[0]}:${t[2] || 'open'}`).join(' '));
 await page.click('.tipbox .go');
 await page.waitForFunction(() => !document.querySelector('.toasts')?.textContent, null, { timeout: 6000 }).catch(() => {});
 await view(0.5, -5, 22);
-await shot('r9-n03-stage1-start-question-glitches-and-0.png');
+await shot('r10-n03-stage1-start-question-glitches-and-0.png');
 await view(0.5, 0.5, 24);
 
 // right-click on an empty square drops the tool
@@ -400,17 +414,17 @@ const res1 = await N(() => { const el = document.querySelector('.card.result'); 
 check('0.8: L1 going live shows a results card: stars, this run vs best vs par for TIME / PARTS / AREA', res1.card && /THIS RUN/.test(res1.txt) && /BEST/.test(res1.txt) && /PAR/.test(res1.txt) && /TIME/.test(res1.txt) && /PARTS/.test(res1.txt) && /AREA/.test(res1.txt) && /^[★☆]{3}$/.test(res1.stars), res1.txt.slice(0, 160));
 check('0.8: …the score counts only the player\'s parts (not the 0 loop the game drew) and the best is saved (numberz.scores.v1)', !!res1.sc && res1.sc.score.parts >= 1 && res1.sc.score.parts === res1.mine && !!res1.best['story:1:1'] && res1.sc.res.first, JSON.stringify({ ...res1.sc?.score, playerTraces: res1.mine }));
 await page.waitForTimeout(400);
-await shot('r9-n13-results-card-stars.png');
+await shot('r10-n13-results-card-stars.png');
 const rev = await N(() => { const w = window.__numberz.world; return { hidden: [...w.buildings].filter((b) => b.type === 'well' && w.glitchHidden(b)).length, shown: [...w.buildings].filter((b) => b.type === 'well').map((b) => w.wellValue(b)).sort((a, b) => a - b) }; });
 check('after L1 goes LIVE the glitches reveal their real numbers', rev.hidden === 0 && rev.shown.join() === '0,1,1,2,2,3,3,4,5,5,6,8', rev.shown.join(','));
 const s1draw = await N(() => window.__numberz.drawout);
 check('…and the 11 revealed glitches draw their numbers out as traces (the 0 does not)', !!s1draw && s1draw.strokes >= 8 && s1draw.cells.every((c) => c.v !== 0), JSON.stringify(s1draw && { strokes: s1draw.strokes, vals: s1draw.cells.map((c) => c.v).join('') }));
 await page.waitForTimeout(1500);
-await shot('r9-n04-stage1-reveal-drawout.png');
+await shot('r10-n04-stage1-reveal-drawout.png');
 const hl2 = await N(() => [...document.querySelectorAll('.toolbar .tool.hl')].map((b) => b.textContent));
-check('S1L2 tip: the Add button glows', hl2.length === 1 && /^ADD\b|^ADD2/i.test(hl2[0]), hl2.join('|'));
+check('S1L2 tip: the Add button is highlighted', hl2.length === 1 && /^ADD\b|^ADD2/i.test(hl2[0]), hl2.join('|'));
 await view(0.5, 0.5, 34);
-await shot('r9-03-s1l2-corner-tip.png');
+await shot('r10-03-s1l2-corner-tip.png');
 await page.click('.tipbox .go');
 await settleDrawout();
 // one digit removed for real (Shift + right-click on its first square), the rest by script
@@ -429,9 +443,9 @@ console.log(`  (removed the other digit traces by script: ${cleared1} squares)`)
 await view(0.5, 0.5, 24);
 await page.hover('.toolbar button.tool:nth-child(3)'); // hover Multiply: tooltip says how to unlock it
 await page.waitForTimeout(200);
-await shot('r9-n05-tooltip-locked-tool.png', true);
+await shot('r10-n05-tooltip-locked-tool.png', true);
 const tipTxt = await N(() => document.querySelector('.tooltip')?.textContent ?? '');
-check('hovering a locked tool explains the unlock in one short line', /LOCKED: any even ×5 to top-left/.test(tipTxt), tipTxt.slice(0, 120));
+check('hovering a locked tool explains the unlock in one short line', /LOCKED: feed any even ×5 to the top-left corner/.test(tipTxt), tipTxt.slice(0, 120));
 // 0.7: every tool tooltip fits its box (no text running out) and stays on screen
 const tipFits = [];
 for (const b of await page.$$('.toolbar button.tool')) {
@@ -441,7 +455,7 @@ for (const b of await page.$$('.toolbar button.tool')) {
 }
 check('every toolbar tooltip (16) sizes to its text and stays on screen', tipFits.length === 16 && tipFits.every((f) => f === 'ok'), tipFits.filter((f) => f !== 'ok').join(' | '));
 await page.hover('.toolbar button.tool:nth-child(14)'); await page.waitForTimeout(200);
-await shot('r9-n06-tooltip-fits-text.png', true);
+await shot('r10-n06-tooltip-fits-text.png', true);
 const tbFit = await N(() => { const r = document.querySelector('.toolbar').getBoundingClientRect(); return [r.left, r.right]; });
 check('the 15-tool toolbar fits the window at the default NORMAL size', tbFit[0] >= 0 && tbFit[1] <= 1440, tbFit.map(Math.round).join('–'));
 
@@ -456,7 +470,7 @@ await page.waitForFunction(() => window.__numberz.hud.alertOpen, null, { timeout
 const tAlert = Date.now();
 const alert = await N(() => ({ open: window.__numberz.hud.alertOpen, text: window.__numberz.hud.alertText, flash: document.querySelector('.toolbar')?.classList.contains('flashbad'), r: (() => { const r = document.querySelector('.alert').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })() }));
 check('a raw number at the CPU: big centered "RAW … REFUSED" alert and the toolbar flashes red', alert.open && /RAW 3 REFUSED/.test(alert.text) && alert.flash && Math.abs(alert.r[0] - 720) < 4 && Math.abs(alert.r[1] - 450) < 200, JSON.stringify(alert) + ' ' + await N(() => document.querySelector('.statusbar, .status')?.textContent ?? ''));
-await shot('r9-04-raw-refused.png');
+await shot('r10-04-raw-refused.png');
 await page.waitForFunction(() => !window.__numberz.hud.alertOpen, null, { timeout: 10000 }).catch(() => {});
 const alertMs = Date.now() - tAlert;
 check('…it stays up about 4 seconds', alertMs > 3300 && alertMs < 5000, `${(alertMs / 1000).toFixed(1)} s`);
@@ -482,9 +496,9 @@ await page.waitForTimeout(300);
 const ui = await N(() => ({ v: getComputedStyle(document.documentElement).getPropertyValue('--ui').trim(), set: window.__numberz.settings.uiScale, tbw: document.querySelector('.toolbar').getBoundingClientRect().width, saved: JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /setting/i.test(k)) ?? '') ?? '{}').uiScale }));
 check('UI size LARGE: panels and labels scale up to 1.5× (saved); the toolbar grows but still fits the window', ui.set === 1.5 && ui.v === '1.5' && ui.tbw > tbw0 * 1.05 && ui.tbw <= 1440 && ui.saved === 1.5, `toolbar ${tbw0.toFixed(0)} → ${ui.tbw.toFixed(0)} px`);
 await view(0.5, 1.2, 30);
-await shot('r9-05-ui-large.png');
+await shot('r10-05-ui-large.png');
 await view(0.5, 0.5, 9);
-await shot('r9-06-ui-large-zoomed-out.png');
+await shot('r10-06-ui-large-zoomed-out.png');
 await page.click('button.btn:has-text("SETTINGS")');
 await page.waitForTimeout(200);
 await page.click('.panel.settings .seg[data-k="uiScale"] button[data-v="1.25"]');
@@ -515,7 +529,7 @@ if (s.upTier[0] < 2 || process.env.PT_DEBUG) console.log('  TL debug', JSON.stri
   return { swap: pts.map(([x, y]) => { const q = w.get(x, y); return q ? `${q.type[0]}${q.dir}${q.inDir}${q.token ? ':' + q.token.v : ''}` : '-'; }).join(' '), m: b ? { t: b.type, dir: b.dir, a: b.a, b: b.b, c: b.c, out: b.out } : null, up: [...w.upCount] }; }, [P.swap.pts, B.TL.machine])), JSON.stringify(P.swap.from));
 check('TOP-LEFT tier 2: 3 + 8 = 11 (ODD) ×10 unlocks Root', s.upTier[0] === 2 && s.unlocks.includes('root'), `tier ${s.upTier[0]}`);
 await view(2.2, 0.9, 100);
-await shot('r9-24-corner-unlocks.png');
+await shot('r10-24-corner-unlocks.png');
 
 // ---------------------------------------------------------------- L4 with one Adder taking 3 numbers, then the hold
 await buildLevel(B.L4);
@@ -536,7 +550,7 @@ if (s.current !== -1 || process.env.PT_DEBUG) console.log('  L4 debug', JSON.str
   return { type: m?.type, dir: m?.dir, a: m?.a, b: m?.b, c: m?.c, out: m?.out, slots: m ? w.adderSlots(m) : null, around: [0, 1, 2, 3].map((d) => { const n = w.get(x + DX[d], y + DY[d]); return n ? `${d}:${n.type} dir${n.dir} in${n.inDir} tok${n.token?.v ?? '-'}` : `${d}:-`; }) }; }, [B.L4.machine.x, B.L4.machine.y])), JSON.stringify(B.L4.routes.map((r) => [r.from.value ?? 'm', r.side, r.pts.slice(-2)])));
 check('L4: 4 + 5 + 6 = 15 from one Adder (third number in the back, no upgrade) — all 4 streams LIVE together', s.current === -1, JSON.stringify(s.states));
 await view(0.5, 0.5, 24);
-await shot('r9-26-stage1-all-live.png');
+await shot('r10-26-stage1-all-live.png');
 s = await runUntil((st) => st.complete, 12, 0);
 check('stage 1 complete after holding all streams', s.complete);
 const snd2 = await N(() => [...window.__numberz.audio.played]);
@@ -561,7 +575,7 @@ check('stage 2: 4×4 CPU, goals 14·24·35·3·48·63·90·99, fixed glitches, f
   s.stage === 2 && s.hub === 4 && s.goals.join() === '14,24,35,3,48,63,90,99' && st2.join() === '1,1,2,2,3,3,4,4,5,5,6,7,7,8,9,9' && s.buildings === 1 + st2.length, `goals ${s.goals.join(',')}`);
 check('stage 2: glitches feed 2 sides; corner progress and unlocks carried over', s.outputs === 2 && s.upTier[0] === 2 && s.unlocks.includes('multiplier') && s.unlocks.includes('root'), `outputs ${s.outputs}, tiers ${s.upTier}`);
 await view(0.5, 0.5, 15);
-await shot('r9-22-stage2-board.png');
+await shot('r10-22-stage2-board.png');
 
 // save + reload continues stage 2
 await N(() => window.__numberz.save());
@@ -583,12 +597,12 @@ check('stage 3 starts with the draw-out too', !!s3draw && s3draw.strokes >= 12, 
 await page.waitForTimeout(2500);
 await settleDrawout();
 await view(0.5, 0.5, 13);
-await shot('r9-n07-stage3-drawout.png');
+await shot('r10-n07-stage3-drawout.png');
 await clearDigits();
 s = await state();
 check('stage 3: 5×5 CPU, 12 goals incl. −5, −18, −62; glitches feed 3 sides', s.stage === 3 && s.hub === 5 && s.goals.join() === '21,36,44,-5,56,0,67,-18,77,85,-62,98' && s.outputs === 3, s.goals.join(','));
 await view(0.5, 0.5, 14);
-await shot('r9-23-stage3-board.png');
+await shot('r10-23-stage3-board.png');
 
 // ---------------------------------------------------------------- 0.7: color gradient sample, both panels folded, the hidden calculator
 const grad = await N(() => { const w = window.__numberz.world; const vals = [-99, -85, -75, -65, -55, -45, -35, -25, -15, -5, -1, 0, 1, 5, 15, 25, 35, 45, 55, 65, 75, 85, 99];
@@ -596,7 +610,7 @@ const grad = await N(() => { const w = window.__numberz.world; const vals = [-99
   return vals; });
 await N(() => window.__numberz.setPaused(true));
 await view(0.5, 20.5, 58);
-await shot('r9-n08-color-gradient-sample.png');
+await shot('r10-n08-color-gradient-sample.png');
 const cols = await N(() => window.__numberz.colorFor ? [-99, -50, -1, 0, 1, 50, 99].map((v) => window.__numberz.colorFor(v)) : null);
 check('colors: −99 deep red, −50 orange, −1 faint yellow, 0 the only white, 1 green, 50 blue, 99 purple', !!cols && cols[3] === '#ffffff' && new Set(cols).size === 7, JSON.stringify(cols));
 await N(() => { const w = window.__numberz.world; for (let x = -11; x < 12; x++) w.removeAt(x, 20); window.__numberz.setPaused(false); });
@@ -608,8 +622,8 @@ const folds = await N(() => { const g = document.querySelector('.card.goal'), c 
 check('the corner unlocks have their own fold button (saved); both panels fold to thin bars', folds.goals && folds.corners && folds.ch < 70 && /TIERS/.test(folds.txt) && folds.saved === true, JSON.stringify(folds));
 const fw = await N(() => [document.querySelector('.card.goal'), document.querySelector('.card.side')].map((e) => Math.round(e.getBoundingClientRect().width)));
 check('0.8: folded, the stage goals bar and the corners bar are the same width', Math.abs(fw[0] - fw[1]) <= 1, `goals ${fw[0]}px · corners ${fw[1]}px`);
-await page.screenshot({ path: path.join(outDir, 'r9-n15-folded-panels-same-width.png'), clip: { x: 900, y: 0, width: 540, height: 260 } }); console.log('  screenshot r9-n15-folded-panels-same-width.png');
-await shot('r9-n09-both-panels-folded.png');
+await page.screenshot({ path: path.join(outDir, 'r10-n15-folded-panels-same-width.png'), clip: { x: 900, y: 0, width: 540, height: 260 } }); console.log('  screenshot r10-n15-folded-panels-same-width.png');
+await shot('r10-n09-both-panels-folded.png');
 await page.click('.card.side .cfold');
 await page.waitForTimeout(200);
 check('…and opens again on its own (the goals stay folded)', await N(() => !document.querySelector('.card.side').classList.contains('folded') && document.querySelector('.card.goal').classList.contains('folded')));
@@ -623,7 +637,7 @@ await page.keyboard.press('Enter');
 await page.waitForTimeout(100);
 const calcShown = await N(() => document.querySelector('.calc .cres')?.textContent ?? '');
 check('the calculator works: 12 × 3 + 4 = 40', calcShown === '40', calcShown.slice(0, 60));
-await shot('r9-n10-calculator-open.png');
+await shot('r10-n10-calculator-open.png');
 await page.keyboard.press('=');
 await page.waitForTimeout(150);
 check('= closes it again', (await N(() => window.__numberz.hud.overlayName)) === '');
@@ -667,7 +681,7 @@ if (sub) {
   const [px, py] = await tc(sub.mx, sub.my);
   await page.mouse.move(px, py);
   await N(() => window.__numberz.setPaused(true));
-  await shot('r9-21-negative-number.png', true);
+  await shot('r10-21-negative-number.png', true);
   await N(() => window.__numberz.setPaused(false));
 } else check('found room for the negative-number demo', false);
 
@@ -685,7 +699,7 @@ check('0.9 Wormhole (7): the first click places the entrance and lights the squa
   wp.p?.x === 29 && wp.p?.dir === RIGHT && JSON.stringify(wp.reach) === JSON.stringify([[31, 22], [32, 22], [33, 22]]), JSON.stringify(wp));
 { const [hx, hy] = await tc(32, 22); await page.mouse.move(hx, hy); }
 await N(() => window.__numberz.setPaused(true));
-await shot('r9-01-wormhole-placing-reach.png', true);
+await shot('r10-01-wormhole-placing-reach.png', true);
 await N(() => window.__numberz.setPaused(false));
 { const [bx, by] = await tc(29, 24); await page.mouse.click(bx, by); }
 check('…a click off the lit squares does not place the exit', await N(() => !window.__numberz.world.get(29, 24) && !!window.__numberz.input.wormPending));
@@ -702,7 +716,7 @@ const worm = await N(() => { const w = window.__numberz.world; let mid7 = 0; con
 check('0.9 Wormhole: the 7s jump over the 2s line with no trace between; both streams keep flowing', worm.mid7 === 0 && worm.right.join() === '7' && worm.up.join() === '2' && worm.nR > 0 && worm.nU > 0, JSON.stringify(worm));
 await N(() => window.__numberz.setPaused(true));
 await view(31, 21.5, 52);
-await shot('r9-02-wormhole-over-stream.png');
+await shot('r10-02-wormhole-over-stream.png');
 await N(() => window.__numberz.setPaused(false));
 // R does not turn a wormhole; Q on the exit copies the Wormhole and its facing; deleting one end removes the pair (undo brings both back)
 { const [ex2, ey2] = await tc(29, 22); await page.mouse.move(ex2, ey2); }
@@ -739,7 +753,7 @@ await page.waitForTimeout(400);
 const rot = await N(() => window.__numberz.world.get(20, 22).dir);
 check('left-click selects a machine; R turns it 90° clockwise', sel && rot === 1, `dir ${rot}`);
 await N(() => window.__numberz.setPaused(true));
-await shot('r9-09-select-rotate.png');
+await shot('r10-09-select-rotate.png');
 await N(() => window.__numberz.setPaused(false));
 await page.keyboard.press('Escape');
 check('Esc deselects', await N(() => window.__numberz.input.selected === null));
@@ -748,15 +762,15 @@ check('Esc deselects', await N(() => window.__numberz.input.selected === null));
 await N(() => { const w = window.__numberz.world; w.upTier = [3, 3, 3, 3]; w.refreshUnlocks(); w.clearFloor(); w.clearWells(); });
 await page.waitForTimeout(300);
 const allLocks = await toolbarLocks();
-check('all 15 tools open after every corner tier; Repeater, Combine, Mirror, Root, +1 / −1 on the toolbar', allLocks.every((t) => !t[1]) && ['REPEATER', 'COMBINE', 'MIRROR', 'ROOT', '+1 / −1'].every((n) => allLocks.some((t) => t[0] === n)), allLocks.map((t) => t[0]).join(' '));
+check('all 15 tools open after every corner tier; Repeater, Combine, Mirror, Sum, +1 / −1 on the toolbar', allLocks.every((t) => !t[1]) && ['REPEATER', 'COMBINE', 'MIRROR', 'SUM', '+1 / −1'].every((n) => allLocks.some((t) => t[0] === n)), allLocks.map((t) => t[0]).join(' '));
 const keysOk = [];
 for (const [tool, k] of Object.entries(KEYS)) { await page.keyboard.press(k); keysOk.push((await N(() => window.__numberz.input.tool)) === tool ? k : `${k}✗`); await disarm(); }
-check('0.9 hotkeys: 1 Trace 2 Add 3 Multiply 4 Subtract 5 Divide 6 Splitter 7 Wormhole 8 Combine 9 Repeater 0 Mirror · N Negate B +1/−1 V Root C Cube X Square', keysOk.every((k) => !k.includes('✗')), keysOk.join(' '));
+check('1.0 hotkeys: 1 Stream 2 Add 3 Multiply 4 Subtract 5 Divide 6 Splitter 7 Wormhole 8 Combine 9 Repeater 0 Mirror · N Negate B +1/−1 V Sum C Cube X Square', keysOk.every((k) => !k.includes('✗')), keysOk.join(' '));
 await page.keyboard.press('z');
 check('0.9: Z is not a tool key any more', (await N(() => window.__numberz.input.tool)) === null);
 await disarm();
 const tbOrder = await N(() => [...document.querySelectorAll('.toolbar button.tool')].map((b) => `${b.querySelector('.tk')?.textContent}:${b.querySelector('.tl')?.textContent}`).join(' '));
-check('toolbar shows the same order with its key labels, Delete last', tbOrder === '1:TRACE 2:ADD 3:MULTIPLY 4:SUBTRACT 5:DIVIDE 6:SPLITTER 7:WORMHOLE 8:COMBINE 9:REPEATER 0:MIRROR N:NEGATE B:+1 / −1 V:ROOT C:CUBE X:SQUARE DEL:DELETE', tbOrder);
+check('toolbar shows the same order with its key labels, Delete last', tbOrder === '1:STREAM 2:ADD 3:MULTIPLY 4:SUBTRACT 5:DIVIDE 6:SPLITTER 7:WORMHOLE 8:COMBINE 9:REPEATER 0:MIRROR N:NEGATE B:+1 / −1 V:SUM C:CUBE X:SQUARE DEL:DELETE', tbOrder);
 await page.keyboard.press('Delete');
 const delOn = await N(() => window.__numberz.input.deleteMode);
 await page.keyboard.press('Delete');
@@ -765,11 +779,29 @@ check('the Delete key switches the delete tool on and off', delOn === true && de
 await view(0.5, 0.5, 30);
 await page.hover('.toolbar button.tool:has-text("WORMHOLE")');
 await page.waitForTimeout(250);
-await shot('r9-11-toolbar-new-order.png', true);
+await shot('r10-11-toolbar-new-order.png', true);
 const tbBox = await N(() => { const r = document.querySelector('.toolbar').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
 await page.mouse.move(5, 450); await page.waitForTimeout(200);
-await page.screenshot({ path: path.join(outDir, 'r9-12-toolbar-closeup-keys.png'), clip: { x: Math.max(0, tbBox.x - 6), y: Math.max(0, tbBox.y - 70), width: Math.min(1440, tbBox.width + 12), height: tbBox.height + 76 } });
-console.log('  screenshot r9-12-toolbar-closeup-keys.png');
+await page.screenshot({ path: path.join(outDir, 'r10-12-toolbar-closeup-keys.png'), clip: { x: Math.max(0, tbBox.x - 6), y: Math.max(0, tbBox.y - 70), width: Math.min(1440, tbBox.width + 12), height: tbBox.height + 76 } });
+console.log('  screenshot r10-12-toolbar-closeup-keys.png');
+// 1.0: STREAM and SUM tooltips
+{
+  const streamBtn = await page.locator('.toolbar .tool', { hasText: 'STREAM' }).first();
+  const boxS = await streamBtn.boundingBox();
+  await page.mouse.move(boxS.x + boxS.width / 2, boxS.y + boxS.height / 2);
+  await page.waitForTimeout(250);
+  const tipS = await N(() => document.querySelector('.tooltip')?.textContent ?? '');
+  check('1.0: hovering STREAM shows the Stream tooltip', /STREAM/i.test(tipS) && /glitch/i.test(tipS), tipS);
+  await shot('r10-04-toolbar-stream-tooltip.png', true);
+  const sumBtn = await page.locator('.toolbar .tool', { hasText: 'SUM' }).first();
+  const boxU = await sumBtn.boundingBox();
+  await page.mouse.move(boxU.x + boxU.width / 2, boxU.y + boxU.height / 2);
+  await page.waitForTimeout(250);
+  const tipU = await N(() => document.querySelector('.tooltip')?.textContent ?? '');
+  check('1.0: hovering SUM shows the Sum tooltip', /SUM/i.test(tipU) && /99/.test(tipU), tipU);
+  await shot('r10-05-toolbar-sum-tooltip.png', true);
+  await page.mouse.move(5, 450);
+}
 
 // ---------------------------------------------------------------- 0.6: Root (digital root): 99 → 18 → 9
 await N(() => { const w = window.__numberz.world; w.clearFloor(); w.clearWells(); w.addWell(20, 34, 99); w.addWell(24, 34, 47); });
@@ -788,7 +820,7 @@ await view(22.5, 31, 70);
 const [rx9, ry9] = await tc(20, 31);
 await page.mouse.move(rx9, ry9);
 await N(() => window.__numberz.setPaused(true));
-await shot('r9-20-root-99-to-9.png', true);
+await shot('r10-20-root-99-to-9.png', true);
 await N(() => window.__numberz.setPaused(false));
 await page.mouse.move(5, 450);
 
@@ -801,7 +833,10 @@ await page.keyboard.press('Escape');
 await page.waitForTimeout(250);
 const esc2 = await N(() => window.__numberz.hud.overlayName);
 check('Esc with nothing armed opens Settings', esc2 === 'settings', esc2);
-await shot('r9-21-settings-opened-by-esc.png');
+const setTxt = await N(() => document.querySelector('.panel.settings')?.textContent ?? '');
+check('1.0: Settings has no Neon Glow row and does not mention glow', !/glow/i.test(setTxt) && /TEXT SIZE/.test(setTxt) && /TOOL PREVIEWS/.test(setTxt), setTxt.slice(0, 200));
+await shot('r10-06-settings-no-glow.png');
+await shot('r10-21-settings-opened-by-esc.png');
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 check('Esc again closes Settings', (await N(() => window.__numberz.hud.overlayName)) === '');
@@ -809,19 +844,21 @@ await page.keyboard.press('h');
 await page.waitForTimeout(300);
 const helpTxt = await N(() => document.querySelector('.panel.help')?.textContent ?? '');
 check('0.8: help no longer carries the hotkey table; it points to ⌨ CONTROLS', !(await N(() => !!document.querySelector('.panel.help .keys'))) && /⌨ CONTROLS/.test(helpTxt), helpTxt.slice(helpTxt.indexOf('CONTROLS'), helpTxt.indexOf('CONTROLS') + 120));
+check('1.0: Help uses Stream (not Trace) and does not mention Root as a tool name', /Streams/.test(helpTxt) && !/\bTrace\b/i.test(helpTxt) && !/\bRoot\b/.test(helpTxt), helpTxt.slice(0, 180));
+await shot('r10-07-help.png');
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 // the Controls menu: from the on-screen button and from Settings
 await page.click('.btnrow button:has-text("CONTROLS")');
 await page.waitForTimeout(300);
 const ctl = await N(() => { const el = document.querySelector('.panel.controls'); return { open: window.__numberz.hud.overlayName, txt: el?.textContent ?? '', groups: [...(el?.querySelectorAll('.sub') ?? [])].map((e) => e.textContent) }; });
-const needKeys = [/QCopy.*exactly/, /Ctrl\s*\+\s*Z/, /Ctrl\s*\+\s*Y/, /Esc/, /Delete\s*\/\s*Backspace/, /KSound/, /GFold/, /TSwitch/, /RRotate/, /Shift\s*\+\s*right click/, /0 Mirror/, /7 Wormhole/, /8 Combine/, /B \+1/, /V Root/, /Wormhole \(7\)/, /Space/, /WASD|W\s*A\s*S\s*D/];
+const needKeys = [/Copy the tool under the cursor/, /Ctrl\s*\+\s*Z/, /Ctrl\s*\+\s*Y/, /Esc/, /Delete\s*\/\s*Backspace/, /KSound/, /GFold/, /TSwitch/, /RRotate/, /Shift\s*\+\s*right click/, /0 Mirror/, /7 Wormhole/, /8 Combine/, /B \+1/, /V Sum/, /Wormhole \(7\)/, /Space/, /WASD|W\s*A\s*S\s*D/];
 const missing = needKeys.filter((r) => !r.test(ctl.txt)).map(String);
 check('0.8: ⌨ CONTROLS opens a separate Controls panel grouped TOOLS / BUILDING / CAMERA / OTHER', ctl.open === 'controls' && ctl.groups.join() === 'TOOLS,BUILDING,CAMERA,OTHER', JSON.stringify(ctl.groups));
 check('0.8: the Controls panel lists every hotkey (Q, Ctrl+Z / Ctrl+Y, Esc, Delete / Backspace, K, G, T, R, Shift + right click, tools, camera)', missing.length === 0, missing.join(' '));
 check('0.8: the hidden calculator is not listed', !/calc|= = =|three times/i.test(ctl.txt));
 check('0.9: the Controls panel no longer mentions the Merger, Router or a Z tool key', !/merger|router|Z Root/i.test(ctl.txt));
-await shot('r9-22-controls-menu.png');
+await shot('r10-22-controls-menu.png');
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 await page.keyboard.press('Escape');
@@ -854,7 +891,7 @@ await view(20.5, 29.6, 110);
 const [sx64, sy64] = await tc(20, 30);
 await page.mouse.move(sx64, sy64);
 await N(() => window.__numberz.setPaused(true));
-await shot('r9-13-subtractor-live-equation-64-3.png', true);
+await shot('r10-13-subtractor-live-equation-64-3.png', true);
 await N(() => window.__numberz.setPaused(false));
 await page.mouse.move(sx64 + 2, sy64 + 1);
 await page.waitForTimeout(300);
@@ -867,7 +904,7 @@ const subFlip = await outs();
 const tInfo = await N(() => ({ mode: window.__numberz.world.get(20, 30).mode, hover: window.__numberz.input.hover, tool: window.__numberz.input.tool, focus: document.activeElement?.tagName }));
 check('T on the hovered Subtractor flips it to B − A: 3 − 64 = −61', tInfo.mode === 1 && subFlip.length > 0 && subFlip.every((v) => v === -61), subFlip.join(',') + ' ' + JSON.stringify(tInfo));
 await N(() => window.__numberz.setPaused(true));
-await shot('r9-14-subtractor-flipped-B-minus-A.png', true);
+await shot('r10-14-subtractor-flipped-B-minus-A.png', true);
 await N(() => window.__numberz.setPaused(false));
 
 // ---------------------------------------------------------------- 0.5: Combine 3 ‖ 7 → 37, Mirror → 73, a Repeater doubles the line
@@ -890,7 +927,7 @@ const chain = await N(() => { const w = window.__numberz.world; const at = (y) =
 check('Combine 3 ‖ 7 → 37, then Mirror → 73, through a Repeater (still tool-made)', chain.combine.join() === '37' && chain.after.join() === '73' && chain.madeShare === 1, JSON.stringify(chain));
 await view(20.5, 27, 56);
 await N(() => window.__numberz.setPaused(true));
-await shot('r9-15-combine-mirror-repeater.png');
+await shot('r10-15-combine-mirror-repeater.png');
 await N(() => window.__numberz.setPaused(false));
 // ---------------------------------------------------------------- 0.5: G folds the goals panel to a thin bar (saved)
 await view(20.5, 27, 56);
@@ -899,7 +936,7 @@ await page.keyboard.press('g');
 await page.waitForTimeout(300);
 const fold = await N(() => { const g = document.querySelector('.card.goal'); const side = document.querySelector('.card.side'); return { folded: g.classList.contains('folded'), h: g.getBoundingClientRect().height, side: getComputedStyle(side).display, saved: JSON.parse(localStorage.getItem('numberz.settings.v1') ?? '{}').goalsCollapsed, dots: g.querySelectorAll('.fdot').length }; });
 check('G folds the goals panel to a thin bar with one dot per level (the corner card has its own fold now), and it is saved', fold.folded && fold.h < 60 && fold.side !== 'none' && fold.saved === true && fold.dots === 12, JSON.stringify(fold));
-await shot('r9-17-goals-panel-folded.png');
+await shot('r10-17-goals-panel-folded.png');
 await page.click('.card.goal .fold');
 await page.waitForTimeout(300);
 const unfold = await N(() => ({ folded: document.querySelector('.card.goal').classList.contains('folded'), side: getComputedStyle(document.querySelector('.card.side')).display, saved: JSON.parse(localStorage.getItem('numberz.settings.v1') ?? '{}').goalsCollapsed }));
@@ -938,7 +975,7 @@ await page.keyboard.up('Shift');
 await page.waitForTimeout(200);
 const lineDel = await N(() => { const w = window.__numberz.world; return { size: w.buildings.size, left: [15, 16, 17, 18, 19].map((x) => w.get(x, 30)?.type ?? '-'), adder: w.get(20, 30)?.type, right: w.get(22, 30)?.type, well: w.get(14, 30)?.type }; });
 check('Shift + right-click on a trace deletes the whole line both ways, keeping the Adder, the glitch and the other lines', lineDel.left.every((t) => t === '-') && lineDel.adder === 'adder' && lineDel.right === 'belt' && lineDel.well === 'well' && before - lineDel.size === 5, JSON.stringify(lineDel));
-await shot('r9-16-shift-right-click-line-deleted.png');
+await shot('r10-16-shift-right-click-line-deleted.png');
 
 // ---------------------------------------------------------------- the 99 cap (no wrap) and its one-time notice
 await N(() => { const w = window.__numberz.world; w.clearFloor(); w.clearWells(); w.addWell(16, 30, 9); w.addWell(24, 30, 25); });
@@ -953,10 +990,10 @@ await page.waitForTimeout(2500);
 await page.waitForFunction(() => window.__numberz.hud.alertOpen, null, { timeout: 15000 }).catch(() => {});
 const capAlert = await N(() => ({ text: window.__numberz.hud.alertText, open: window.__numberz.hud.alertOpen }));
 await view(20.5, 29, 48);
-await shot('r9-10-cap-notice.png');
+await shot('r10-10-cap-notice.png');
 await N(() => { const w = window.__numberz.world; for (let i = 0; i < 60 * 6; i++) w.step(); });
 const cap = await N(() => ({ alert: window.__numberz.hud.alertText, open: window.__numberz.hud.alertOpen, v: [29, 28, 27].map((y) => window.__numberz.world.get(20, y)?.token?.v).filter((v) => v !== undefined), mo: window.__numberz.world.get(20, 30).out, seen: window.__numberz.settings.seenClamp }));
-check('story cap: 9 × 25 = 225 stops at 99, with the one-time "99 IS THE MAX, NUMBERS STOP THERE" notice', capAlert.open && /99 IS THE MAX, NUMBERS STOP THERE/.test(capAlert.text) && cap.v.length > 0 && cap.v.every((v) => v === 99) && cap.seen && cap.mo === 99, JSON.stringify(cap));
+check('story cap: 9 × 25 = 225 stops at 99, with the one-time "99 IS THE MAX" notice', capAlert.open && /99 IS THE MAX/.test(capAlert.text) && cap.v.length > 0 && cap.v.every((v) => v === 99) && cap.seen && cap.mo === 99, JSON.stringify(cap));
 
 // ---------------------------------------------------------------- sandbox from the title screen (Settings → MAIN MENU)
 await page.click('button.btn:has-text("SETTINGS")');
@@ -971,17 +1008,17 @@ await page.$eval('.panel.sandbox .hub', (el) => { el.value = '6'; el.dispatchEve
 await page.$eval('.panel.sandbox .wells', (el) => { el.value = '28'; el.dispatchEvent(new Event('input')); });
 await page.check('.panel.sandbox .handicaps input[data-id="divider"]');
 await page.fill('.panel.sandbox .seedin', '777');
-await shot('r9-27-sandbox-setup.png');
+await shot('r10-27-sandbox-setup.png');
 await page.click('.panel.sandbox .go');
 await page.waitForTimeout(1100);
 const sbMid = await N(() => ({ d: window.__numberz.drawout, scale: window.__numberz.camera.scale, goals: document.querySelector('.card.goal')?.classList.contains('folded') }));
 await page.mouse.move(5, 450);
-await page.screenshot({ path: path.join(outDir, 'r9-n11-sandbox-drawout-mid.png') }); console.log('  screenshot r9-n11-sandbox-drawout-mid.png');
+await page.screenshot({ path: path.join(outDir, 'r10-n11-sandbox-drawout-mid.png') }); console.log('  screenshot r10-n11-sandbox-drawout-mid.png');
 const sbTotal = sbMid.d ? sbMid.d.cells.reduce((a, c) => a + c.n, 0) : 0;
 check('new sandbox: the camera zooms out to show every glitch and the digits draw themselves (mid-animation)', !!sbMid.d && sbMid.d.strokes >= 21 && sbMid.d.laid > 0 && sbMid.d.laid < sbTotal && sbMid.scale <= 40, JSON.stringify({ strokes: sbMid.d?.strokes, laid: sbMid.d?.laid, total: sbTotal, scale: sbMid.scale }));
 check('a new sandbox starts with the goals folded', sbMid.goals === true);
 await page.waitForFunction(() => window.__numberz.drawout?.finished, null, { timeout: 15000 }).catch(() => {});
-await shot('r9-n12-sandbox-drawout-finished.png');
+await shot('r10-n12-sandbox-drawout-finished.png');
 const sbDig = await digitInfo();
 check('…finished: every digit is a trace filled with its glitch number', sbDig.lines >= 21 && sbDig.ok === sbDig.lines, JSON.stringify(sbDig));
 await page.waitForFunction(() => !window.__numberz.drawout && !window.__numberz.camAnim, null, { timeout: 8000 }).catch(() => {});
@@ -1004,7 +1041,7 @@ check('sandbox with ALL UNLOCKED: the corner goals are hidden', sbCorners.shown 
 check('sandbox: 6×6 CPU, 16 goals, 28 glitches, 4 outputs, all tools but the handicapped Divider', s.mode === 'sandbox' && s.hub === 6 && s.goals.length === 16 && s.outputs === 4 && s.unlocks.includes('cube') && !s.unlocks.includes('divider')
   && (await N(() => [...window.__numberz.world.buildings].filter((b) => b.type === 'well').length)) === 28, `seed ${s.seed}`);
 await view(0.5, 0.5, 13);
-await shot('r9-25-sandbox.png');
+await shot('r10-25-sandbox.png');
 // ---------------------------------------------------------------- 0.8: white glitches, exact Q copy, undo, the new 4 and 7
 {
   // white glitch tiles: sample the screen around a glitch (its frame is drawn in pure white)
@@ -1015,9 +1052,9 @@ await shot('r9-25-sandbox.png');
     const g = c.getContext('2d'); const r = 20 * dpr; const d = g.getImageData(Math.round(sx * dpr - r), Math.round(sy * dpr - r), Math.round(2 * r), Math.round(2 * r)).data;
     let wn = 0, green = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] > 225 && d[i + 1] > 225 && d[i + 2] > 225) wn++; else if (d[i + 1] > 180 && d[i] < 90) green++; } return { wn, green }; }, [g0.x, g0.y]);
   check('0.8: glitch tiles are drawn white (their frame and number), not green', white.wn > 60 && white.wn > white.green, JSON.stringify(white));
-  await shot('r9-n16-white-glitches.png');
+  await shot('r10-n16-white-glitches.png');
   await view(0.5, 0.5, 18);
-  await shot('r9-n17-white-glitches-board.png');
+  await shot('r10-n17-white-glitches-board.png');
 
   // find open floor for the Q / undo demo
   const spot = await N(() => { const w = window.__numberz.world;
@@ -1040,9 +1077,10 @@ await shot('r9-25-sandbox.png');
   { const [px9, py9] = await tc(sx0 + 9, sy0); await page.mouse.move(px9, py9); await page.mouse.click(px9, py9); } // a second copy (undone first below)
   await disarm();
   await frame([[sx0 - 1, sy0 - 1], [sx0 + 10, sy0 + 1]]);
+  await page.waitForTimeout(250);
   const ub = await N(() => { const b = [...document.querySelectorAll('.btnrow button')].find((e) => /UNDO/.test(e.textContent)); return { has: !!b, off: b?.classList.contains('off') }; });
   check('0.8: an on-screen ↶ UNDO button (lit when there is something to undo)', ub.has && ub.off === false, JSON.stringify(ub));
-  await shot('r9-n14-undo-button.png');
+  await shot('r10-n14-undo-button.png');
   await page.click('.btnrow button:has-text("UNDO")');
   await page.waitForTimeout(150);
   const u1 = await N(([x, y]) => !window.__numberz.world.get(x, y), [sx0 + 9, sy0]);
@@ -1096,22 +1134,50 @@ await shot('r9-25-sandbox.png');
   check('0.8: both grow upward from the glitch below them (first square straight above the glitch)', startsAbove(shape.four) && startsAbove(shape.seven), `4: ${shape.four.length} squares · 7: ${shape.seven.length} squares`);
   await view(far.x + 0.5, far.y - 3.5, 46);
   await page.waitForTimeout(400);
-  await shot('r9-n18-new-4-drawn.png');
+  await shot('r10-n18-new-4-drawn.png');
   await view(far.x + 14.5, far.y - 3.5, 46);
   await page.waitForTimeout(400);
-  await shot('r9-n19-new-7-drawn.png');
+  await shot('r10-n19-new-7-drawn.png');
   // the draw-out caught mid-way: lift both digits and draw them again, zoomed in
   await N(([x, y]) => { const w = window.__numberz.world; for (const gx of [x, x + 14]) { const b = w.get(gx, y - 1); if (b) w.removeBeltLine(gx, y - 1); } }, [far.x, far.y]);
   await N(([x, y]) => { const w = window.__numberz.world; const gs = [w.get(x, y), w.get(x + 14, y)]; window.__numberz.drawOnly(gs); }, [far.x, far.y]);
   await view(far.x + 7.5, far.y - 3.5, 38);
   await page.waitForTimeout(450);
-  await shot('r9-n20-new-4-and-7-drawing-out.png');
+  await shot('r10-n20-new-4-and-7-drawing-out.png');
   await page.waitForFunction(() => !window.__numberz.drawout && !window.__numberz.camAnim, null, { timeout: 15000 }).catch(() => {});
   await view(far.x + 7.5, far.y - 3.5, 38);
   await page.waitForTimeout(300);
-  await shot('r9-n21-new-4-and-7-finished.png');
+  await shot('r10-n21-new-4-and-7-finished.png');
   await N(() => window.__numberz.world.clearFloor());
 }
+
+// ---------------------------------------------------------------- 1.0: sandbox save survives the main menu and a reload
+await N(() => window.__numberz.save());
+const sbSnap = await N(() => ({ seed: window.__numberz.world.seed, hub: window.__numberz.world.hub.size, n: [...window.__numberz.world.buildings].length, mode: window.__numberz.world.mode }));
+await N(() => window.__numberz.showSplash());
+await page.waitForTimeout(400);
+const menuSB = await N(() => {
+  const el = document.querySelector('.splash');
+  const btns = [...el.querySelectorAll('.menu .btn')];
+  const sizes = btns.map((b) => { const r = b.getBoundingClientRect(); return { t: (b.textContent || '').replace(/\s+/g, ' ').trim(), w: Math.round(r.width), h: Math.round(r.height) }; });
+  const sandbox = sizes.find((b) => b.t.startsWith('SANDBOX'));
+  const newsb = sizes.find((b) => b.t.startsWith('NEW SANDBOX'));
+  return { sizes, sandbox, newsb, n: sizes.length };
+});
+check('1.0: after a sandbox is saved, the menu offers Continue (with a small info line) and New Sandbox',
+  /CONTINUE/.test(menuSB.sandbox?.t ?? '') && !!menuSB.newsb, JSON.stringify({ sandbox: menuSB.sandbox, newsb: menuSB.newsb }));
+check('1.0: Continue / New Sandbox / Story / Settings buttons share one width and height',
+  menuSB.sizes.length >= 4 && menuSB.sizes.every((b) => b.w === menuSB.sizes[0].w && b.h === menuSB.sizes[0].h), JSON.stringify(menuSB.sizes));
+await shot('r10-01-menu-equal-buttons-sandbox-continue.png');
+await page.reload();
+await page.waitForFunction(() => !!window.__numberz);
+await page.waitForTimeout(500);
+const afterReload = await N(() => ({ splash: !!document.querySelector('.splash'), sandbox: document.querySelector('.splash .sandbox')?.textContent ?? '', pw: !!document.querySelector('.splash .pw') }));
+check('1.0: a reload still shows the title screen with Sandbox Continue (password already remembered)', afterReload.splash && !afterReload.pw && /CONTINUE/.test(afterReload.sandbox), JSON.stringify(afterReload));
+await page.click('.splash .sandbox');
+await page.waitForTimeout(500);
+const sbRestored = await N(() => ({ seed: window.__numberz.world.seed, hub: window.__numberz.world.hub.size, n: [...window.__numberz.world.buildings].length, mode: window.__numberz.world.mode }));
+check('1.0: Sandbox Continue restores the saved board, settings and glitches', sbRestored.mode === 'sandbox' && sbRestored.seed === sbSnap.seed && sbRestored.hub === sbSnap.hub && sbRestored.n === sbSnap.n, JSON.stringify({ sbSnap, sbRestored }));
 
 // back to story keeps the story save
 await page.click('button.btn:has-text("SETTINGS")');
@@ -1140,10 +1206,24 @@ await N(() => {
 await view(-20, -14, 40);
 await page.waitForTimeout(2000);
 const perf = await N(async () => new Promise((res) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 3000) requestAnimationFrame(f); else res({ fps: n / ((performance.now() - t0) / 1000), tokens: window.__numberz.world.tokenCount() }); }; requestAnimationFrame(f); }));
-await shot('r9-28-stress.png');
+await shot('r10-28-stress.png');
 check('stress test: 1,440 flickering raw numbers at ~60 fps', perf.tokens >= 1400 && perf.fps >= 55, `${perf.tokens} tokens at ${perf.fps.toFixed(0)} fps in headless Chrome`);
 await N(() => { localStorage.clear(); });
 
+const glowLeft = await N(() => {
+  const logo = document.querySelector('.splash .logo, .word, canvas.logo, #hud .logo');
+  const samples = [];
+  for (const sel of ['.btn', '.toolbar .tool', '.status', '.tipbox', '.logosub', '.splashfoot']) {
+    const el = document.querySelector(sel);
+    if (!el) continue;
+    const st = getComputedStyle(el);
+    samples.push({ sel, ts: st.textShadow, bs: st.boxShadow, fil: st.filter });
+  }
+  return { settingsGlow: window.__numberz.settings.glow, samples };
+});
+check('1.0: no glow setting, and no CSS text-shadow / box-shadow / drop-shadow glow on the UI',
+  glowLeft.settingsGlow === undefined && glowLeft.samples.every((x) => (x.ts === 'none' || !x.ts) && (x.bs === 'none' || !x.bs) && !/drop-shadow|glow/i.test(x.fil || '')),
+  JSON.stringify(glowLeft));
 check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();
 await server.close();

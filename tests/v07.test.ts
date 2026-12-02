@@ -197,9 +197,9 @@ describe('password, calculator, tooltips, panels', () => {
       expect(TOOL_INFO[t].desc.length, t).toBeLessThanOrEqual(60);
       expect(TOOL_INFO[t].desc).not.toMatch(/well/i);
     }
-    expect(lockSentence('repeater')).toBe('64 ×10 to bottom-right');
-    expect(lockSentence('multiplier')).toBe('any even ×5 to top-left');
-    expect(lockSentence('adder')).toBe('switch the CPU on (L1)');
+    expect(lockSentence('repeater')).toBe('feed 64 ×10 to the bottom-right corner');
+    expect(lockSentence('multiplier')).toBe('feed any even ×5 to the top-left corner');
+    expect(lockSentence('adder')).toBe('finish Level 1');
   });
   it('a new game starts with the stage goals folded; the corner panel has its own fold setting', () => {
     expect(DEFAULT_SETTINGS.goalsCollapsed).toBe(true);

@@ -1,7 +1,7 @@
-# NUMBERZ — math factory (local browser build 0.9)
+# NUMBERZ — Math Matrix (local browser build 1.0)
 
 A Shapez-style automation game where the belts carry **numbers**. **Glitches** scattered around the board leak raw,
-unstable streams of numbers (they flicker). Draw circuit-trace belts from them, transform the numbers with tools
+unstable streams of numbers (they flicker). Draw streams from them, transform the numbers with tools
 (add, multiply, …: tool-made numbers look steady) and keep the exact numbers the **CPU** in the middle asks for
 flowing into its pins. The CPU only accepts numbers a tool has made.
 Runs in your browser on your own computer. No accounts, no internet needed after install, no server.
@@ -23,21 +23,23 @@ Next time, only steps 2, 4 and 5 are needed. If you unzip a newer version into a
 The game opens on the **title screen**. It first asks for the password: **Sunday** (capital S; spaces before or after
 are ignored). It's remembered in this browser, so it's asked only once per device. (It's a simple lock on the page
 itself, not real security: anyone who reads the game's code can find it.)
-Then: **STORY MODE** (continue, or start new), **SANDBOX CHALLENGE** and **SETTINGS**.
+Then: **STORY** (continue, or start new), **SANDBOX** (continue a saved sandbox, or start a new one) and **SETTINGS**.
 Your progress saves automatically in this browser (story and sandbox have separate saves). 0.3 and 0.4 saves keep working
 (0.4 corner progress carries over and gives the new tools of the tiers you finished). 0.5 and 0.6 saves load with
 their board as it was (an unfinished 0.6 Stage 1 keeps its glitches where they were). 0.7 saves load in 0.8 as they were
 (levels you had already finished count as scored; the level you were on starts its score clock when you load).
-0.8 saves load in 0.9: the Merger and Router are gone, so each one on your board becomes a plain trace facing the same
+0.8 and 0.9 saves load in 1.0. In a 0.8 save the Merger and Router (removed in 0.9) become plain streams facing the same
 way (a Router keeps only its straight-on output, a Merger only one input: the back, or else whichever side is fed).
-The game tells you once how many were changed. Check those spots; a Wormhole is the new way to cross streams.
-Saves from builds 0.1–0.2 can't carry over to the new stages: the game tells you once and starts fresh.
+The game tells you once how many were changed. Check those spots; a Wormhole is the way to cross streams.
+A sandbox game now saves on its own, so you can leave for the menu or reload the page and continue it.
+Saves from builds 0.1–0.2 can't carry over: the game tells you once and starts fresh.
 
 **Sound:** music and effects are made live by the browser (no sound files). They start after your first click.
 New in 0.9: a startup chime when a game begins, a power-up when the CPU first switches on, a warp when a wormhole
 links, and when a stage's last connection goes live a rising build-up (over the 5-second hold) that ends in a big payoff.
-**K** mutes; Settings has MUSIC and EFFECTS sliders. **Settings → TEXT & UI SIZE** makes the toolbar, panels,
+**K** mutes; Settings has MUSIC and EFFECTS sliders. **Settings → TEXT SIZE** makes the toolbar, panels,
 tips and board labels bigger (Small / **Normal** (default) / Large; your 0.4 choice keeps its size).
+The old neon glow around text and lines is gone: everything is drawn crisp and flat.
 **G** (or the ▾ button) folds the goals panel to a thin bar; a new game starts with it folded. The **corner unlocks**
 panel has its own ▾ button. Both remember how you left them; folded, the two bars are the same width.
 **↶ UNDO** (top right) or **Ctrl+Z** takes back your last edit; **⌨ CONTROLS** (top right, or in Settings) lists every key.
@@ -51,32 +53,32 @@ panel has its own ▾ button. Both remember how you left them; folded, the two b
   stream flowing while you build the next one. A stream is live when a chain leads from a glitch to its pin and the
   right number arrived in the last 8 seconds. When every pin is live, hold it 5 seconds to finish the stage.
 - **Stage 1 starts dark.** Every glitch is a grey **?** except one **0** straight above the CPU, already wrapped in a
-  little "0" drawn out of traces. Continue that 0 stream from its tail down into the glowing top pin: the CPU switches
-  on, the **?** glitches reveal their numbers and each draws its own number as a trace.
+  little "0" drawn out of streams. Continue that 0 stream from its tail down into the glowing top pin: the CPU switches
+  on, the **?** glitches reveal their numbers and each draws its own number as a stream.
 - **Draw-out.** At the start of a new sandbox, story stage 2, story stage 3 (and Stage 1 once the CPU is on) the camera
-  pulls back and every glitch draws its own number out of traces, filled with that number. Any click or key skips it.
-  These are ordinary traces: continue one toward a machine, or remove it with **Shift + right-click**. (A glitch in
+  pulls back and every glitch draws its own number out of streams, filled with that number. Any click or key skips it.
+  These are ordinary streams: continue one toward a tool, or remove it with **Shift + right-click**. (A glitch in
   stage 1 has only one active side, so its digit uses it: continue the digit or delete it.)
 - **Scores and stars (new in 0.8).** Every story level and every sandbox goal is scored the first time its stream
   goes LIVE, on three things: **time** (game seconds from when the level opened; paused time doesn't count),
-  **parts** (your traces and machines feeding that pin; the traces the game drew for you don't count) and **area**
+  **parts** (your streams and tools feeding that pin; the streams the game drew for you don't count) and **area**
   (the width × height of the rectangle around those parts). Each has a **par** worked out from the board. At or
   under par on any two = ★★, on all three = ★★★, otherwise ★ (a live stream always earns one). A small card shows
   this run, your best and the par; your bests are kept in this browser (each measure on its own). No online leaderboard.
   How par is worked out: see DESIGN.md (v0.8).
 - **Raw numbers.** Only stage 1 level 1 takes a number straight from a glitch (the 0). That 0 turns the CPU on,
   wakes up the corners and unlocks Add. After that the CPU (pins and corners) only takes numbers that went
-  through a tool (Add, Multiplier, Subtractor, Divider, Combine, Root, Mirror, +1/−1, Square, Cube, Negate).
+  through a tool (Add, Multiply, Subtract, Divide, Combine, Sum, Mirror, +1/−1, Square, Cube, Negate).
   Splitters, wormholes and the Repeater just move or copy numbers; they don't count as tools.
 - **Corners unlock tools.** The 4 cyan corner ports each have a 3-step ladder, done in order, 5 / 10 / 15 numbers
   per step. Progress carries over between stages.
 
 | Corner | Step 1 (5) | Step 2 (10) | Step 3 (15) |
 |---|---|---|---|
-| Top-left | any even → Multiplier | any odd → Root | 37 → Mirror |
+| Top-left | any even → Multiply | any odd → Sum | 37 → Mirror |
 | Top-right | 9 → Splitter | 27 → Wormhole | 73 → +1 / −1 |
-| Bottom-right | 16 → Subtractor | 64 → Repeater ⚡ | −47 → Negate |
-| Bottom-left | 25 → Divider | 81 → Combine | 97 → Square + Cube |
+| Bottom-right | 16 → Subtract | 64 → Repeater ⚡ | −47 → Negate |
+| Bottom-left | 25 → Divide | 81 → Combine | 97 → Square + Cube |
 
   In a sandbox with ALL UNLOCKED tools the corner goals are hidden.
 
@@ -97,25 +99,26 @@ panel has its own ▾ button. Both remember how you left them; folded, the two b
 
 | Tool | What it does |
 |---|---|
+| Stream | moves numbers. Drag to draw; start on a glitch to pull |
 | Add | adds whichever 2 or 3 sides are connected (A left, B right, C back). Tip: a connected side waits for its number, but if you connect the third trace late, the early two-number sum may already be on its way; delete and redraw the output trace to clear it |
-| Multiplier | A × B |
-| Subtractor | A − B (can go below zero). **T** flips it to B − A. The live sum shows above the chip (e.g. `64 − 3 = 61`) |
-| Divider | A ÷ B rounded down; **T** switches to rounded up. Holds and shows ÷0 when B is 0 |
+| Multiply | A × B |
+| Subtract | A − B (can go below zero). **T** flips it to B − A. The live sum shows above the chip (e.g. `64 − 3 = 61`) |
+| Divide | A ÷ B rounded down; **T** switches to rounded up. Holds and shows B = 0 when B is 0 |
 | Combine | glues A then B (`1 ‖ 1 → 11`, `4 ‖ 7 → 47`; stops at 99). **T** flips to B then A. Negatives: the sizes are glued, and the result is negative if exactly one input is (`−4 ‖ 7 → −47`) |
-| Root | one number in from the back: the **digital root** — adds up the digits again and again until one digit is left (`99 → 18 → 9`, `47 → 11 → 2`, `−47 → −2`, `0 → 0`). Shown as √ on the chip (it's not a square root) |
+| Sum | one number in from the back: **sums the digits** again and again until one digit is left (`99 → 18 → 9`, `47 → 11 → 2`, `−47 → −2`, `0 → 0`). Shown as √ on the chip |
 | Mirror | one number in from the back: flips its digits (`37 → 73`, `10 → 1`) |
 | +1 / −1 | one number in from the back: adds or takes away 1 (**T** switches) |
-| Repeater ⚡ | one in, one out: sends every number out twice, as fast as the line ahead takes them (copies, so not a tool) |
+| Repeater ⚡ | one in, one out: increases the stream rate (sends every number out twice). Glitched numbers stay raw |
 | Square, Cube, Negate | one number in from the back: x², x³, −x |
 | Splitter | one in, out left / right / front in turns (2 or 3 outputs, whichever are connected) |
-| Wormhole (new in 0.9) | a linked pair: an **entrance** and an **exit** 1–4 squares straight ahead of it, facing the same way (so up to 3 squares in between). Numbers go into the entrance's back and come out of the exit's front, skipping the squares in between, so a stream can hop over other traces and machines. Press **7**, **R** to aim it, click the entrance, then click one of the lit squares for the exit (**Esc** or right click cancels). One entrance, one exit. Deleting either end deletes both; R doesn't turn a placed wormhole (delete it and place it again). It just moves numbers: a raw number stays raw. Replaces the Merger and Router of 0.8 |
+| Wormhole (new in 0.9) | a linked pair: an **entrance** and an **exit** 1–4 squares straight ahead of it, facing the same way (so up to 3 squares in between). Numbers go into the entrance's back and come out of the exit's front, skipping the squares in between, so a stream can hop over other streams and tools. Press **7**, **R** to aim it, click the entrance, then click one of the lit squares for the exit (**Esc** or right click cancels). One entrance, one exit. Deleting either end deletes both; R doesn't turn a placed wormhole (delete it and place it again). It just moves numbers: a raw number stays raw. Replaces the Merger and Router of 0.8 |
 
 **Keys:** the in-game **⌨ CONTROLS** panel (top right, or Settings → CONTROLS) lists every key, grouped:
 
 | Group | Keys |
 |---|---|
-| Tools | **1**–**0**: Trace, Add, Multiply, Subtract, Divide, Splitter, Wormhole, Combine, Repeater, Mirror · **N** Negate · **B** +1/−1 · **V** Root · **C** Cube · **X** Square (Z is no longer used) · **Q** copy the tool under the cursor *exactly* (type, facing, T mode; on a wormhole: the Wormhole, same facing) · **T** switch a machine's mode · **R** rotate · **Delete** / **Backspace** delete tool |
-| Building | Left drag: draw traces / place · Right click (drag): delete, or on an empty square put the tool down · **Shift** + right click: delete a whole trace line · Click a machine (no tool): select it · Wormhole (7): click the entrance, then a lit square 1–4 ahead for the exit · **Ctrl+Z** undo (up to 50 steps; also the ↶ UNDO button) · **Ctrl+Y** or **Ctrl+Shift+Z** redo |
+| Tools | **1**–**0**: Stream, Add, Multiply, Subtract, Divide, Splitter, Wormhole, Combine, Repeater, Mirror · **N** Negate · **B** +1/−1 · **V** Sum · **C** Cube · **X** Square (Z is no longer used) · **Q** copy the tool under the cursor (same facing and T setting) · **T** switch a tool's mode · **R** rotate · **Delete** / **Backspace** delete tool |
+| Building | Left drag: draw streams / place · Right click (drag): delete, or on empty floor drop the tool · **Shift** + right click: delete a whole stream · Click a tool (none in hand): select it · Wormhole (7): click the entrance, then a lit square for the exit · **Ctrl+Z** undo (up to 50 steps; also the ↶ UNDO button) · **Ctrl+Y** or **Ctrl+Shift+Z** redo |
 | Camera | **W A S D** / arrows, middle drag (left drag with no tool): pan · wheel, **+** / **−**: zoom · **F** back to the CPU |
 | Other | **Space** pause · **Esc**: drop the tool / deselect → close a panel → open Settings · **G** fold the goals · **K** sound · **H** how to play |
 
@@ -145,8 +148,8 @@ When you upload to GitHub, drag in the **`src`, `tests`, `scripts` and `public` 
 
 - Stack: Vite + TypeScript + HTML Canvas 2D. No framework, no backend.
 - Naming: the game says **glitch**; the code and save files still say `well` (same thing).
-- `npm run typecheck` · `npm test` (Vitest unit tests: the 99 / 999 cap, belts, every tool's math incl. the 0.5 tools, T order flips and rounding, the Repeater, Shift + right-click line delete, the story goal check against the tool lineup (`tests/goals.test.ts`), 0.4, 0.5 and 0.6 save migration (Digit Sum → Root; 0.7 keeps older glitch layouts), the 0.7 Stage 1 start (? glitches, the 0 above the CPU and its loop), the draw-out digits (one stroke each, laid on free floor, filled, deletable), the password, the color gradient (±99 and ±999), short tooltips, the 0.6 hotkey map, the Esc order, the 0.8 4 and 7 digits, glitch spacing, undo / redo, the exact Q copy, scoring + bests, the 0.7 → 0.8 save, the 0.9 Wormhole (transport, range, pair delete, undo, Q, scoring), the 0.9 hotkeys and toolbar order, the 0.8 → 0.9 save (Mergers / Routers → traces), the new sound names, the digital root incl. negatives, settings, the raw-number rule, corner unlock ladders, stages and the checklist, glitches, sandbox, saves) ·
-  `npm run build` (static files in `dist/`) · `npm run play-test` (plays stage 1 with corner unlocks on a fixed seed in headless Chrome with real mouse/keyboard input, checks the password gate, the title screen, the Stage 1 ? glitches and the 0 loop, the draw-outs (Stage 1 reveal, stages 2 and 3, a new sandbox mid-animation / finished / skipped, camera easing back), tooltips fitting their text, both panels folding, the color gradient, centered tips with highlights, the RAW-refused alert, UI size, stages 2–3, a negative number, a wormhole carrying one stream over another (lit exit squares, R / Q / delete / undo), select + rotate, the 0.9 hotkeys + toolbar order, the 0.9 sounds (startup, power-up, build-up → payoff), Root 99 → 9, Esc → Settings, the help keys, the Delete key, the 0.5 tools (toolbar with the Repeater, Subtractor live equation + T flip, Combine → Mirror → Repeater, Repeater rate), Shift + right-click, the folded goals panel, hidden sandbox corners, the 99 cap notice, the sandbox in 999 mode, the 0.8 items (white glitches, the new 4 and 7 drawing out, equal folded panels, UNDO button + Ctrl+Z / Ctrl+Y, the Controls panel, the results card with stars, the exact Q copy) and a stress test, and writes `r9-*` screenshots (`r9-01`, `r9-02` are the new wormhole ones) to `../screenshots`; needs Chrome installed).
+- `npm run typecheck` · `npm test` (Vitest unit tests: the 99 / 999 cap, belts, every tool's math incl. the 0.5 tools, T order flips and rounding, the Repeater, Shift + right-click line delete, the story goal check against the tool lineup (`tests/goals.test.ts`), 0.4, 0.5 and 0.6 save migration (Digit Sum → Root; 0.7 keeps older glitch layouts), the 0.7 Stage 1 start (? glitches, the 0 above the CPU and its loop), the draw-out digits (one stroke each, laid on free floor, filled, deletable), the password, the color gradient (±99 and ±999), short tooltips, the 0.6 hotkey map, the Esc order, the 0.8 4 and 7 digits, glitch spacing, undo / redo, the exact Q copy, scoring + bests, the 0.7 → 0.8 save, the 0.9 Wormhole (transport, range, pair delete, undo, Q, scoring), the 0.9 hotkeys and toolbar order, the 0.8 → 0.9 save (Mergers / Routers → streams), the 1.0 wording (Stream / Sum), no-glow settings, v9 saves, the opening zoom centre, the new sound names, the digit sum incl. negatives, settings, the raw-number rule, corner unlock ladders, stages and the checklist, glitches, sandbox, saves) ·
+  `npm run build` (static files in `dist/`) · `npm run play-test` (plays stage 1 with corner unlocks on a fixed seed in headless Chrome with real mouse/keyboard input, checks the password gate, the title screen, the Stage 1 ? glitches and the 0 loop, the draw-outs (Stage 1 reveal, stages 2 and 3, a new sandbox mid-animation / finished / skipped, camera easing back), tooltips fitting their text, both panels folding, the color gradient, centered tips with highlights, the RAW-refused alert, UI size, stages 2–3, a negative number, a wormhole carrying one stream over another (lit exit squares, R / Q / delete / undo), select + rotate, the 0.9 hotkeys + toolbar order, the 0.9 sounds (startup, power-up, build-up → payoff), Sum 99 → 9, Esc → Settings, the help keys, the Delete key, the 0.5 tools (toolbar with the Repeater, Subtractor live equation + T flip, Combine → Mirror → Repeater, Repeater rate), Shift + right-click, the folded goals panel, hidden sandbox corners, the 99 cap notice, the sandbox in 999 mode, the 0.8 items (white glitches, the new 4 and 7 drawing out, equal folded panels, UNDO button + Ctrl+Z / Ctrl+Y, the Controls panel, the results card with stars, the exact Q copy) sandbox Continue after the menu and a reload, no glow, the CPU centred at the end of the opening zoom, and a stress test, and writes `r10-*` screenshots to `../screenshots`; needs Chrome installed).
 - Code map: `src/game/world.ts` (the simulation, fixed 60 ticks/s), `render.ts` (drawing only), `input.ts` (incl. the two-click wormhole placing), `undo.ts` (undo / redo history), `score.ts` (time / parts / area, par, stars, bests),
   `numbers.ts` (cap + color gradient), `drawout.ts` (glitch digit strokes + the draw-out animation), `access.ts` (title-screen password), `audio.ts` (procedural Web Audio music + effects), `src/ui/wordmark.ts` (LED logo font), `sprites.ts` (cached token pictures), `save.ts` (localStorage format),
   `settings.ts`, `rain.ts`, `src/ui/hud.ts`, `src/game/board.ts` (fixed stage glitches placed by seed, the Stage 1 0 and its loop, sandbox wells + goals), `src/data/stages.json` (stage names, goals, wells, hints, flow window, hold time, well spacing), `src/data/upgrades.json` (corner tool-unlock ladders).

@@ -92,7 +92,7 @@ describe('new tool math', () => {
     expect([...ORDERED].sort()).toEqual(['combine', 'subtractor']);
     expect(modeName('subtractor', 0)).toBe('A − B');
     expect(modeName('subtractor', 1)).toMatch(/^B − A/);
-    expect(modeName('combine', 1)).toMatch(/^B THEN A/);
+    expect(modeName('combine', 1)).toBe('B, A');
     expect(modeName('divider', 0)).toBe('ROUND DOWN');
     expect(modeName('divider', 1)).toBe('ROUND UP');
     expect(modeName('incdec', 1)).toBe('−1');
@@ -112,7 +112,7 @@ describe('the live equation on two-input machines (Chris: 64 − 3 should read 6
     expect(text(equationParts('combine', 0, 1, 1, null, 99))).toBe('1 ‖ 1 → 11');
     expect(text(equationParts('divider', 0, 7, 2, null, 99))).toBe('7 ÷ 2 ↓ = 3');
     expect(text(equationParts('divider', 1, 7, 2, null, 99))).toBe('7 ÷ 2 ↑ = 4');
-    expect(text(equationParts('divider', 0, 7, 0, null, 99))).toContain('÷0 WAITS');
+    expect(text(equationParts('divider', 0, 7, 0, null, 99))).toContain('B = 0');
   });
 });
 

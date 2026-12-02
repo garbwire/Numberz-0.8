@@ -314,7 +314,7 @@ describe('saves: 0.8 scoring fields round-trip (v8 since 0.9), 0.7 saves carry o
     run(w, 2);
     w.scored[0] = true;
     const d = JSON.parse(JSON.stringify(serialize(w, new Camera())));
-    expect(d.version).toBe(8);
+    expect(d.version).toBe(9); // v1.0 writes v9
     const w1 = deserialize(d);
     expect(w1.scored[0]).toBe(true);
     expect([...w1.buildings].filter((b) => b.auto).length).toBe([...w.buildings].filter((b) => b.auto).length);

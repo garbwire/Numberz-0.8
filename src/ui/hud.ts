@@ -1,6 +1,6 @@
 /**
  * The HUD: everything that is ordinary page UI rather than the factory canvas.
- * Goal card, side-goal card, toolbar, Pause / Clear floor / Settings / Help buttons,
+ * Goal card, side-goal card, toolbar, Pause / Clear board / Settings / Help buttons,
  * the status line, and the overlays (how to play, settings, level complete, confirm).
  */
 import { Camera } from '../game/camera';
@@ -44,6 +44,8 @@ export interface HudActions {
   /** v0.8: undo the last edit (the UNDO button) and whether there is anything to undo. */
   undo?(): void;
   canUndo?(): boolean;
+  /** Called when the title screen opens, so the current game is saved. */
+  goingToMenu?(): void;
 }
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] => {
@@ -86,7 +88,7 @@ function toolIcon(tool: ToolId): HTMLCanvasElement {
     g.fillStyle = '#19e070'; g.beginPath(); g.arc(17, 20, 1.8, 0, 7); g.fill();
     return c;
   }
-  const view: ViewState = { tool: null, rot: 0, deleteMode: false, hover: null, previews: false, glow: true, time: 0, alpha: 0 };
+  const view: ViewState = { tool: null, rot: 0, deleteMode: false, hover: null, previews: false, time: 0, alpha: 0 };
   const fake = { type: info.type, x: 0, y: 0, dir: 0 as Dir, a: null, b: null, c: null, out: null, timer: 0, value: 0, outs: [] as Dir[], flash: -999, mode: 0, filters: [null, null, null], blocked: false };
   drawComponent(g, cam, new World(), fake, view, 1);
   return c;
@@ -129,20 +131,20 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'MATH FACTORY // BUILD 0.9'));
+    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.0'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
     const tr = h('div', 'topright');
     const row = h('div', 'btnrow');
-    this.pauseBtn = this.button('PAUSE', () => this.actions.togglePause(), 'Pause / resume the clock (Space)');
+    this.pauseBtn = this.button('PAUSE', () => this.actions.togglePause(), 'Pause / resume (Space)');
     row.append(
       this.pauseBtn,
-      this.undoBtn = this.button('↶ UNDO', () => this.actions.undo?.(), 'Undo the last edit (Ctrl+Z) · redo: Ctrl+Y'),
-      this.button('CLEAR FLOOR', () => this.confirm('CLEAR FLOOR?', 'Removes everything you built. Glitches and the CPU stay. Streams will break, so the checklist waits until you rebuild them.', 'CLEAR', () => this.actions.clearFloor()), 'Remove everything you built (glitches stay)'),
-      this.button('SETTINGS', () => this.toggleSettings(), 'Settings: text size, sound, rain, save, main menu'),
-      this.button('? HELP', () => this.toggleHelp(), 'How to play (H)'),
-      this.button('⌨ CONTROLS', () => this.toggleControls(), 'Every key and mouse control'),
+      this.undoBtn = this.button('↶ UNDO', () => this.actions.undo?.(), 'Undo (Ctrl+Z) · Redo (Ctrl+Y)'),
+      this.button('CLEAR BOARD', () => this.confirm('CLEAR BOARD?', 'Removes everything you built. (Glitches and CPU stay)', 'CLEAR', () => this.actions.clearFloor()), 'Remove everything you built'),
+      this.button('SETTINGS', () => this.toggleSettings(), 'Text size, sound, rain, save, main menu'),
+      this.button('HELP?', () => this.toggleHelp(), 'How to play (H)'),
+      this.button('⌨ CONTROLS', () => this.toggleControls(), 'All keys and mouse controls'),
     );
     tr.appendChild(row);
     this.goalCard = h('div', 'card goal');
@@ -192,7 +194,7 @@ export class Hud {
     this.root.appendChild(this.alertEl);
 
     // ---- first-time navigation note
-    this.navEl = h('div', 'navnote', '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move · <b>mouse wheel</b> to zoom · <kbd>F</kbd> back to the CPU</span><button class="x" aria-label="Close">✕</button>');
+    this.navEl = h('div', 'navnote', '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <b>Wheel</b> zoom · <kbd>F</kbd> back to CPU</span><button class="x" aria-label="Close">✕</button>');
     this.navEl.style.display = 'none';
     this.navEl.querySelector('.x')!.addEventListener('click', () => { this.hideNavNote(); this.onNavClose?.(); });
     this.root.appendChild(this.navEl);
@@ -216,7 +218,7 @@ export class Hud {
 
   private showTip(t: ToolId | 'delete' | null) {
     if (!t) { this.toolTip.style.display = 'none'; return; }
-    let txt = t === 'delete' ? '<b>DELETE</b> [Del] Click or drag to remove. Shift + right-click: a whole line.' : `<b>${TOOL_INFO[t].label}</b> [${TOOL_INFO[t].key}] ${TOOL_INFO[t].desc}`;
+    let txt = t === 'delete' ? '<b>DELETE</b> [Del] or Shift + right-click: a whole stream.' : `<b>${TOOL_INFO[t].label}</b> [${TOOL_INFO[t].key}] ${TOOL_INFO[t].desc}`;
     if (t !== 'delete' && this.world && !this.world.isUnlocked(t)) {
       txt += this.world.sandbox?.disabled.includes(t)
         ? '<br><span class="warn">OFF in this sandbox.</span>'
@@ -248,11 +250,11 @@ export class Hud {
       this.goalCard.innerHTML = '';
       const n = w.levelCount;
       const live = w.liveNow.filter(Boolean).length;
-      const fold = `<button class="fold" title="${folded ? 'Show the goals (G)' : 'Fold the goals to a thin bar (G)'}" aria-label="Fold goals">${folded ? '▸' : '▾'}</button>`;
+      const fold = `<button class="fold" title="${folded ? 'Show goals (G)' : 'Fold goals (G)'}" aria-label="Fold goals">${folded ? '▸' : '▾'}</button>`;
       const head = h('div', 'cardhead', folded
         ? `<span>${fold}${w.allDone ? 'DONE' : w.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${w.stage}/${LAST_STAGE}`}</span><span class="dim">${live}/${n}</span>`
         : w.allDone
-        ? `<span>${fold}ALL STAGES COMPLETE</span><span class="dim">FREE BUILD</span>`
+        ? `<span>${fold}STORY COMPLETE</span><span class="dim">FREE BUILD</span>`
         : w.mode === 'sandbox' ? `<span>${fold}SANDBOX · ${w.hub.size}×${w.hub.size} CPU</span><span class="dim">${live}/${n} LIVE</span>`
         : `<span>${fold}STAGE ${w.stage}/${LAST_STAGE} · ${STAGES[w.stage - 1].name}</span><span class="dim">${live}/${n} LIVE</span>`);
       head.style.cursor = 'pointer';
@@ -288,11 +290,12 @@ export class Hud {
       }
       this.goalCard.appendChild(list);
       let hint = '';
-      if (w.allDone) hint = w.mode === 'sandbox' ? 'Sandbox board cleared. Keep building, or start a new one from SETTINGS → MAIN MENU.' : 'Story complete! Keep building here, or open SETTINGS → MAIN MENU → SANDBOX CHALLENGE (glitches get all 4 outputs).';
-      else if (cur === -1) hint = `All streams live. Hold for ${STAGE_HOLD}s to finish the stage.`;
-      else if (w.levelState(cur) === 'broken') hint = `Stream L${cur + 1} broke. Reconnect it to continue the checklist.`;
-      else hint = w.hints[cur] ?? (cur === 0 ? `Make ${fmt(w.goals[0])} with any tools and send it to pin L1. The CPU only takes tool-made numbers.` : `Keep every earlier stream flowing while you build L${cur + 1}. The CPU only takes tool-made numbers.`);
-      this.goalCard.appendChild(h('div', 'goaltxt', `<div class="hint">${hint}</div>`));
+      if (w.allDone) hint = w.mode === 'sandbox' ? 'Sandbox cleared! Keep building, or start a new one from Settings → MAIN MENU.' : 'Story complete! Keep building, or try Sandbox (Settings → MAIN MENU).';
+      else if (cur === -1) hint = `All live. Hold ${STAGE_HOLD} s to finish the stage.`;
+      else if (w.levelState(cur) === 'broken') hint = `L${cur + 1} broke. Reconnect it to continue.`;
+      else if (w.hints[cur]) hint = w.hints[cur];
+      else if (w.mode === 'sandbox') hint = cur === 0 ? `Make ${fmt(w.goals[0])} with any tools and send it to pin L1.` : `Keep earlier streams live while you build L${cur + 1}.`;
+      if (hint) this.goalCard.appendChild(h('div', 'goaltxt', `<div class="hint">${hint}</div>`));
       if (cur === -1 && !w.allDone) {
         const bar = h('div', 'bar');
         const fill = h('div', 'fill');
@@ -312,7 +315,7 @@ export class Hud {
       this.lastSideKey = sk;
       this.sideCard.innerHTML = '';
       this.sideCard.classList.toggle('folded', cfold);
-      const cbtn = `<button class="fold cfold" title="${cfold ? 'Show the corner unlocks' : 'Fold the corner unlocks'}" aria-label="Fold corners">${cfold ? '▸' : '▾'}</button>`;
+      const cbtn = `<button class="fold cfold" title="${cfold ? 'Show corners' : 'Fold corners'}" aria-label="Fold corners">${cfold ? '▸' : '▾'}</button>`;
       const done = w.upTier.reduce((a, b) => a + b, 0);
       const chead = h('div', 'cardhead', `<span>${cbtn}CORNERS${cfold ? '' : ' · TOOL UNLOCKS'}</span><span class="dim">${!w.cornersOn ? 'OFF UNTIL L1' : cfold ? `${done}/12 TIERS` : 'IN ORDER'}</span>`);
       chead.style.cursor = 'pointer';
@@ -334,7 +337,7 @@ export class Hud {
         row.appendChild(bar);
         this.sideCard.appendChild(row);
       });
-      this.sideCard.appendChild(h('div', 'goaltxt', `<div class="hint">${w.cornersOn ? 'Feed a corner its tool-made number to unlock tools.' : 'Switch the CPU on (L1) to wake the corners.'}</div>`));
+      this.sideCard.appendChild(h('div', 'goaltxt', `<div class="hint">${w.cornersOn ? 'Feed a corner its tool-made number to unlock tools.' : 'Finish L1 to wake the corners.'}</div>`));
     }
     // toolbar state
     const tk = `${[...w.unlocks].join()}:${s.tool}:${s.deleteMode}`;
@@ -360,7 +363,7 @@ export class Hud {
     document.documentElement.style.setProperty('--tbs', String(Math.min(ui, fit)));
   }
 
-  /** Pulsing glow on the toolbar buttons a tip talks about. */
+  /** Pulsing highlight on the toolbar buttons a tip talks about. */
   setHighlight(tools: ToolId[]) {
     for (const [t, b] of this.toolBtns) b.classList.toggle('hl', tools.includes(t as ToolId));
   }
@@ -419,7 +422,7 @@ export class Hud {
     if (this.overlayKind === 'calc') { this.closeOverlay(); return; }
     const p = h('div', 'panel calc');
     const keys = ['C', '(', ')', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '⌫', '0', '.', '='];
-    p.innerHTML = `<div class="ptitle">CALC <button class="x" aria-label="Close">✕</button></div>
+    p.innerHTML = `<div class="ptitle">CALCULATOR <button class="x" aria-label="Close">✕</button></div>
       <div class="cdisp"><div class="cexpr"></div><div class="cres">0</div></div>
       <div class="ckeys">${keys.map((k) => `<button class="btn ck${k === '=' ? ' go' : ''}" data-k="${k}">${k}</button>`).join('')}</div>`;
     let expr = '';
@@ -474,15 +477,15 @@ export class Hud {
     const legend = colorLegend(getColorCap()).map(([t, c]) => `<span class="sw" style="color:${c};border-color:${c}">${t}</span>`).join('');
     p.innerHTML = `
       <div class="ptitle">HOW TO PLAY <button class="x" aria-label="Close">✕</button></div>
-      <p class="lead"><b>Glitches</b> leak raw, unstable number streams. The <b>CPU</b> only accepts streams that went through a <b>tool</b> (an equation or a converter). Each level wants one number on its <b>goal pin</b>: get it flowing, and <b>keep it flowing</b>.</p>
+      <p class="lead"><b>Glitches</b> leak raw numbers. The <b>CPU</b> only takes tool-made numbers. Each level wants one number on its <b>pin</b>: get it flowing, and <b>keep it flowing</b>.</p>
       <ol>
-        <li><b>Glitches</b> pour one number each. In stage <b>N</b> a glitch feeds <b>N</b> sides (sandbox: 4). New boards: each glitch draws its number as a trace. Delete it (<kbd>Shift</kbd> + right-click) or continue it.</li>
-        <li><b>Traces</b> (<kbd>1</kbd>): drag from a glitch to a pin. Only the raw <b>0</b> at Stage 1 Level 1 is accepted untouched; it switches the CPU on.</li>
-        <li><b>Machines</b> (+ × − ÷ ‖): <b>A</b> left pin, <b>B</b> right (Add also takes <b>C</b> in the back). <kbd>T</kbd> flips the order. <b>Converters</b> (√ ↔ ±1 x² x³ −x) take one number in the back.</li>
+        <li>Each glitch leaks one number. In Stage <b>N</b> it feeds <b>N</b> sides (sandbox: 4). On a new board each glitch draws its number as a stream: continue it, or <kbd>Shift</kbd> + right-click to delete it.</li>
+        <li><b>Streams</b> [1]: drag from a glitch to a pin. Only the raw <b>0</b> in Stage 1 L1 goes in untouched; it switches the CPU on.</li>
+        <li><b>Two-number tools</b> (+ × − ÷ ‖): <b>A</b> in the left pin, <b>B</b> in the right (Add also takes <b>C</b> in the back). <kbd>T</kbd> flips the order. <b>One-number tools</b> (√ ↔ ±1 x² x³ −x) take it in the back.</li>
         <li><b>Corners</b> unlock tools: feed a corner its number 5 / 10 / 15 times per tier, in order.</li>
         <li><b>99 is the max</b> (and −99 the lowest). Sandbox has a 999 mode.</li>
-        <li><b>Checklist:</b> level N opens while levels 1…N−1 are <b style="color:#00ff66">LIVE</b> (number arrived in the last ${FLOW_WINDOW} s). Hold all live ${STAGE_HOLD} s to finish the stage.</li>
-        <li><b>Wrong numbers</b> are refused and back up. A <b>Wormhole</b> hops a stream up to 4 squares ahead, over other streams.</li>
+        <li><b>Levels:</b> level N opens while levels 1…N−1 are <b style="color:#00ff66">LIVE</b> (right number in the last ${FLOW_WINDOW} s). Keep all live ${STAGE_HOLD} s to finish the stage.</li>
+        <li><b>Wrong numbers</b> are refused and back up. A <b>Wormhole</b> jumps a stream 1–4 squares ahead, over other streams.</li>
       </ol>
       <div class="cols">
         <div>
@@ -493,7 +496,7 @@ export class Hud {
         </div>
         <div>
           <div class="sub">SCORES</div>
-          <p class="small">Each level is scored when its stream first goes live: <b>time</b>, <b>parts</b> (your traces + machines feeding that pin) and <b>area</b> (the rectangle around them). Beat par on two for ★★, on all three for ★★★. Your bests are kept in this browser.</p>
+          <p class="small">Each level is scored the first time it goes live: <b>time</b>, <b>parts</b> (your streams and tools feeding that pin) and <b>area</b> (the box around them). Par on two = ★★, on all three = ★★★. Bests are kept in this browser.</p>
           <div class="sub">CONTROLS</div>
           <p class="small">Every key is in <b>⌨ CONTROLS</b> (top right, or Settings). Handy ones: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Q</kbd> copy a tool exactly, <kbd>T</kbd> switch its mode, <kbd>R</kbd> rotate.</p>
           <button class="btn ctl">⌨ CONTROLS</button>
@@ -521,34 +524,34 @@ export class Hud {
       <div class="ptitle">CONTROLS <button class="x" aria-label="Close">✕</button></div>
       <div class="cgrid">
         <div><div class="sub">TOOLS</div><table class="keys">
-          ${row(kb('1', '2', '3', '4', '5'), '1 Trace · 2 Add · 3 Multiply · 4 Subtract · 5 Divide')}
+          ${row(kb('1', '2', '3', '4', '5'), '1 Stream · 2 Add · 3 Multiply · 4 Subtract · 5 Divide')}
           ${row(kb('6', '7', '8', '9', '0'), '6 Splitter · 7 Wormhole · 8 Combine · 9 Repeater · 0 Mirror')}
-          ${row(kb('N', 'B', 'V'), 'N Negate · B +1 / −1 · V Root')}
+          ${row(kb('N', 'B', 'V'), 'N Negate · B +1 / −1 · V Sum')}
           ${row(kb('C', 'X'), 'C Cube · X Square')}
-          ${row(kb('Q'), 'Copy the tool under the cursor exactly: type, facing, T mode (on a wormhole: the Wormhole, same facing)')}
-          ${row(kb('T'), 'Switch a machine: Subtract / Combine order · Divide round ↓ / ↑ · +1 / −1 (hovered, selected, or the one you hold)')}
-          ${row(kb('R'), 'Rotate the tool you hold, the selected machine, or the one under the cursor')}
+          ${row(kb('Q'), 'Copy the tool under the cursor (same facing and T setting)')}
+          ${row(kb('T'), 'Switch Subtract/Combine order, Divide rounding, or +1/−1')}
+          ${row(kb('R'), 'Rotate (tool in hand, or the one under the cursor)')}
           ${row(`${kb('Delete')} / ${kb('Backspace')}`, 'Delete tool on / off')}
         </table></div>
         <div><div class="sub">BUILDING</div><table class="keys">
-          ${row('Left drag', 'Draw traces (start on a glitch or machine to pull from it) · place machines')}
-          ${row('Right click / drag', 'Delete · on an empty square: put the tool down')}
-          ${row(`${kb('Shift')} + right click`, 'Delete a whole trace line (stops at machines, glitches and the CPU)')}
-          ${row('Wormhole (7)', 'Click the entrance, then a lit square 1–4 ahead for the exit · Esc / right click cancels · deleting one end deletes both')}
+          ${row('Left drag', 'Draw streams (start on a glitch or tool) · place tools')}
+          ${row('Right click / drag', 'Delete · on empty floor: drop the tool')}
+          ${row(`${kb('Shift')} + right click`, 'Delete a whole stream')}
+          ${row('Wormhole (7)', 'Click the entrance, then a lit square for the exit · deleting one end deletes both')}
           ${row('Click a machine', 'Select it (no tool held)')}
-          ${row(`${kb('Ctrl')} + ${kb('Z')}`, 'Undo the last edit (also the ↶ UNDO button) · up to 50 steps')}
+          ${row(`${kb('Ctrl')} + ${kb('Z')}`, 'Undo (up to 50 steps)')}
           ${row(`${kb('Ctrl')} + ${kb('Y')}`, `Redo (or ${kb('Ctrl')} + ${kb('Shift')} + ${kb('Z')})`)}
         </table></div>
         <div><div class="sub">CAMERA</div><table class="keys">
-          ${row(`${kb('W', 'A', 'S', 'D')} / arrows`, 'Pan')}
-          ${row('Middle drag', 'Pan (left drag too, with no tool held)')}
+          ${row(`${kb('W', 'A', 'S', 'D')} / arrows`, 'Move the view')}
+          ${row('Middle drag', 'Move the view (left drag too, with no tool)')}
           ${row(`Wheel · ${kb('+')} ${kb('−')}`, 'Zoom')}
           ${row(kb('F'), 'Back to the CPU')}
         </table></div>
         <div><div class="sub">OTHER</div><table class="keys">
           ${row(kb('Space'), 'Pause / resume')}
-          ${row(kb('Esc'), 'Drop the tool / deselect · close a panel · otherwise open Settings')}
-          ${row(kb('G'), 'Fold / unfold the stage goals (each panel also has its own ▾)')}
+          ${row(kb('Esc'), 'Drop the tool · close a panel · open Settings')}
+          ${row(kb('G'), 'Fold / unfold the goals')}
           ${row(kb('K'), 'Sound on / off')}
           ${row(kb('H'), 'How to play')}
         </table></div>
@@ -578,7 +581,7 @@ export class Hud {
         ${line('PARTS', String(sc.parts), String(res.best.parts), String(sc.par.parts), sc.parts <= sc.par.parts, res.isNew.parts)}
         ${line('AREA', String(sc.area), String(res.best.area), String(sc.par.area), sc.area <= sc.par.area, res.isNew.area)}
       </table>
-      <div class="rfoot dim">${res.first ? 'FIRST CLEAR · BEST SAVED' : res.isNew.stars ? 'NEW BEST STARS' : `BEST ${star(res.best.stars)}`} · PAR ON 2 = ★★ · ALL 3 = ★★★</div>`;
+      <div class="rfoot dim">${res.first ? 'FIRST CLEAR' : res.isNew.stars ? 'NEW BEST' : `BEST ${star(res.best.stars)}`} · PAR ON 2 = ★★ · ON 3 = ★★★</div>`;
     el.querySelector('.x')!.addEventListener('click', () => this.hideResult());
     this.root.appendChild(el);
     this.resultEl = el;
@@ -592,9 +595,9 @@ export class Hud {
     const p = h('div', 'panel settings');
     p.innerHTML = `
       <div class="ptitle">SETTINGS <button class="x" aria-label="Close">✕</button></div>
-      <div class="setrow"><span>TEXT &amp; UI SIZE</span><span class="seg" data-k="uiScale">
+      <div class="setrow"><span>TEXT SIZE</span><span class="seg" data-k="uiScale">
         <button class="btn" data-v="1">SMALL</button><button class="btn" data-v="1.25">NORMAL</button><button class="btn" data-v="1.5">LARGE</button></span></div>
-      <div class="setrow"><span>SOUND <kbd>K</kbd></span><span class="seg" data-k="muted"><button class="btn" data-v="false">ON</button><button class="btn" data-v="true">MUTED</button></span></div>
+      <div class="setrow"><span>SOUND <kbd>K</kbd></span><span class="seg" data-k="muted"><button class="btn" data-v="false">ON</button><button class="btn" data-v="true">OFF</button></span></div>
       <div class="setrow"><span>MUSIC</span><input type="range" min="0" max="1" step="0.05" data-k="musicVol"></div>
       <div class="setrow"><span>EFFECTS</span><input type="range" min="0" max="1" step="0.05" data-k="sfxVol"></div>
       <div class="sep"></div>
@@ -602,15 +605,14 @@ export class Hud {
         <button class="btn" data-v="off">OFF</button><button class="btn" data-v="dim">DIM</button><button class="btn" data-v="on">ON</button></span></div>
       <div class="setrow"><span>RAIN SPEED</span><input type="range" min="0.25" max="2" step="0.05" data-k="rainSpeed"></div>
       <div class="setrow"><span>RAIN DENSITY</span><input type="range" min="0.1" max="1" step="0.05" data-k="rainDensity"></div>
-      <div class="setrow"><span>MACHINE PREVIEWS</span><span class="seg" data-k="previews"><button class="btn" data-v="false">OFF</button><button class="btn" data-v="true">ON</button></span></div>
-      <div class="setrow"><span>NEON GLOW</span><span class="seg" data-k="glow"><button class="btn" data-v="false">OFF</button><button class="btn" data-v="true">ON</button></span></div>
-      <p class="small">Color always means size, so there is no color setting. Turn rain or glow off if the game feels slow.</p>
+      <div class="setrow"><span>TOOL PREVIEWS</span><span class="seg" data-k="previews"><button class="btn" data-v="false">OFF</button><button class="btn" data-v="true">ON</button></span></div>
+      <p class="small">Turn rain off if the game feels slow.</p>
       <div class="sep"></div>
       <div class="setrow"><span>CONTROLS</span><button class="btn ctl">⌨ SHOW ALL KEYS</button></div>
       <div class="setrow"><span>BOARD SEED</span><code class="seed">${this.actions.seed()}</code></div>
-      <div class="setrow"><span>SAVE</span><button class="btn danger reset">${this.actions.mode() === 'sandbox' ? 'NEW SANDBOX' : 'NEW GAME'}</button></div>
+      <div class="setrow"><span>SAVE</span><button class="btn danger reset">${this.actions.mode() === 'sandbox' ? 'NEW SANDBOX' : 'NEW STORY'}</button></div>
       <div class="setrow"><span>MODE · ${this.actions.mode() === 'sandbox' ? 'SANDBOX' : 'STORY'}</span><button class="btn mode">MAIN MENU</button></div>
-      <p class="small">Progress saves automatically in this browser on this computer (no account). Story and sandbox keep separate saves.</p>`;
+      <p class="small">Progress saves automatically in this browser. Story and sandbox save separately.</p>`;
     const refresh = () => {
       p.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
         const k = seg.dataset.k as keyof Settings;
@@ -633,7 +635,7 @@ export class Hud {
     }));
     p.querySelector('.reset')!.addEventListener('click', () => this.actions.mode() === 'sandbox'
       ? this.showSandbox()
-      : this.confirm('NEW GAME?', 'Erases your story progress and the whole floor. You start again at stage 1 with a new random seed.', 'NEW GAME', () => this.actions.resetSave()));
+      : this.confirm('NEW STORY?', 'Erase your story progress and restart at Stage 1', 'NEW STORY', () => this.actions.resetSave()));
     p.querySelector('.mode')!.addEventListener('click', () => { this.closeOverlay(); this.showSplash(); });
     p.querySelector('.ctl')!.addEventListener('click', () => { this.closeOverlay(); this.toggleControls(); });
     if (this.splashEl) p.querySelectorAll<HTMLElement>('.reset, .mode').forEach((b) => { (b.closest('.setrow') as HTMLElement).style.display = 'none'; });
@@ -654,20 +656,20 @@ export class Hud {
     const p = h('div', 'panel level');
     const st = w.stage;
     const sandbox = w.mode === 'sandbox';
-    let html = `<div class="ptitle big">${sandbox ? 'SANDBOX CLEARED' : `STAGE ${st} COMPLETE`}</div><div class="okline">ALL ${w.levelCount} STREAMS HELD LIVE FOR ${STAGE_HOLD} SECONDS.</div>`;
+    let html = `<div class="ptitle big">${sandbox ? 'SANDBOX CLEARED' : `STAGE ${st} COMPLETE`}</div><div class="okline">ALL ${w.levelCount} LEVELS LIVE FOR ${STAGE_HOLD} SECONDS.</div>`;
     const last = sandbox || st >= LAST_STAGE;
     if (!last) {
       const nx = STAGES[st];
       html += `<div class="sub">NEXT · STAGE ${st + 1} · ${nx.name}</div><ul class="unlocks">
-        <li>A bigger CPU: <b>${nx.hub}×${nx.hub}</b> with <b>${nx.goals.length} goal pins</b>.</li>
-        <li>Glitches can now feed <b>${st + 1} sides</b> each.</li>
-        <li>A fresh board with new glitches. Your factory is cleared; corner unlocks stay.</li></ul>`;
+        <li>Bigger CPU: <b>${nx.hub}×${nx.hub}</b>, <b>${nx.goals.length} levels</b>.</li>
+        <li>Glitches feed <b>${st + 1} sides</b>.</li>
+        <li>New board and glitches. Your build is cleared; unlocked tools stay.</li></ul>`;
     } else if (!sandbox) {
-      html += `<div class="sub">STORY COMPLETE</div><p>You finished all ${LAST_STAGE} stages. Keep building here (glitches now have all 4 outputs), or try the <b>Sandbox</b>: pick the CPU size, the glitches and your tools.</p>`;
+      html += `<div class="sub">STORY COMPLETE</div><p>You finished all ${LAST_STAGE} stages! Keep building here, or try <b>Sandbox</b>: pick the CPU size, glitches and tools.</p>`;
     } else {
-      html += `<p>Keep building on this board, or set up a new Sandbox Challenge from the MAIN MENU (Settings).</p>`;
+      html += `<p>Keep building, or start a new sandbox from Settings → MAIN MENU.</p>`;
     }
-    html += `<div class="pfoot">${last && !sandbox ? '<button class="btn sbx">PLAY SANDBOX…</button>' : ''}<button class="btn go">${!last ? `START STAGE ${st + 1} ▸` : 'FREE BUILD ▸'}</button></div>`;
+    html += `<div class="pfoot">${last && !sandbox ? '<button class="btn sbx">PLAY SANDBOX ▸</button>' : ''}<button class="btn go">${!last ? `START STAGE ${st + 1} ▸` : 'FREE BUILD ▸'}</button></div>`;
     p.innerHTML = html;
     p.querySelector('.go')!.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onContinue(); });
     p.querySelector('.sbx')?.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onContinue(); this.showSandbox(); });
@@ -679,19 +681,19 @@ export class Hud {
     const p = h('div', 'panel sandbox');
     const c: SandboxConfig = { ...DEFAULT_SANDBOX, disabled: [] };
     const names: Record<string, string> = {
-      adder: 'Add', multiplier: 'Multiplier', root: 'Root', mirror: 'Mirror', splitter: 'Splitter', wormhole: 'Wormhole',
-      incdec: '+1 / −1', subtractor: 'Subtractor', repeater: 'Repeater', negate: 'Negate', divider: 'Divider', combine: 'Combine', square: 'Square', cube: 'Cube',
+      adder: 'Add', multiplier: 'Multiply', root: 'Sum', mirror: 'Mirror', splitter: 'Splitter', wormhole: 'Wormhole',
+      incdec: '+1 / −1', subtractor: 'Subtract', repeater: 'Repeater', negate: 'Negate', divider: 'Divide', combine: 'Combine', square: 'Square', cube: 'Cube',
     };
     p.innerHTML = `
-      <div class="ptitle">SANDBOX CHALLENGE <button class="x" aria-label="Close">✕</button></div>
-      <p class="small">Your own board. Every glitch feeds all 4 sides. Goals are random numbers that need at least one tool. With ALL UNLOCKED the corner goals are hidden; EARN AT CORNERS keeps them. Your story save is kept.</p>
+      <div class="ptitle">SANDBOX <button class="x" aria-label="Close">✕</button></div>
+      <p class="small">Your own board. Glitches feed all 4 sides. Goals are random tool-made numbers. Your story save is kept.</p>
       ${this.actions.hasSave('sandbox') ? `<div class="setrow"><span>LAST SANDBOX · ${this.actions.hasSave('sandbox')}</span><button class="btn cont">CONTINUE ▸</button></div><div class="sep"></div>` : ''}
       <div class="setrow"><span>CPU SIZE</span><span><input type="range" min="3" max="8" step="1" value="${c.hub}" class="hub"> <b class="hubv"></b></span></div>
-      <div class="setrow"><span>GLITCHES (1–9, random)</span><span><input type="range" min="8" max="40" step="1" value="${c.wells}" class="wells"> <b class="wellsv"></b></span></div>
+      <div class="setrow"><span>GLITCHES</span><span><input type="range" min="8" max="40" step="1" value="${c.wells}" class="wells"> <b class="wellsv"></b></span></div>
       <div class="setrow"><span>TOOLS</span><span class="seg tools"><button class="btn" data-v="all">ALL UNLOCKED</button><button class="btn" data-v="corners">EARN AT CORNERS</button></span></div>
       <div class="setrow"><span>NEGATIVE GOALS</span><span class="seg neg"><button class="btn" data-v="false">OFF</button><button class="btn" data-v="true">ON</button></span></div>
-      <div class="setrow"><span>MAX NUMBER</span><span class="seg big"><button class="btn" data-v="false">99</button><button class="btn" data-v="true">999 MODE (HARDER)</button></span></div>
-      <div class="sub">HANDICAPS · TICK TO SWITCH A TOOL OFF</div>
+      <div class="setrow"><span>MAX NUMBER</span><span class="seg big"><button class="btn" data-v="false">99</button><button class="btn" data-v="true">999 (HARDER)</button></span></div>
+      <div class="sub">TOOLS OFF · TICK TO REMOVE A TOOL</div>
       <div class="handicaps">${ALL_UNLOCKS.map((id) => `<label><input type="checkbox" data-id="${id}"> ${names[id] ?? id}</label>`).join('')}</div>
       <div class="setrow"><span>SEED</span><input type="text" class="seedin" placeholder="random" inputmode="numeric"></div>
       <div class="pfoot"><button class="btn no">CANCEL</button><button class="btn go">START SANDBOX ▸</button></div>`;
@@ -742,31 +744,35 @@ export class Hud {
   }
 
   // ================================================================ title screen
-  /** The title screen: NUMBERZ logo, STORY MODE, SANDBOX CHALLENGE, SETTINGS. The game waits behind it. */
+  /** The title screen: NUMBERZ logo, STORY, SANDBOX, SETTINGS. The game waits behind it. */
   showSplash() {
+    this.actions.goingToMenu?.();
     clearTimeout(this.alertTimer); this.alertEl.style.display = 'none'; // 0.7: a big alert from the last board does not follow you to the title screen
     if (this.splashEl) return;
     this.closeOverlay();
     const el = h('div', 'splash');
     const story = this.actions.hasSave('story');
+    const sandbox = this.actions.hasSave('sandbox');
     const locked = !hasAccess();
+    const small = (t: string) => `<small>${t || '&nbsp;'}</small>`;
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">MATH FACTORY // BUILD 0.9</div>
+        <div class="logosub">Math Matrix // BUILD 1.0</div>
         ${locked ? `<form class="menu gate" autocomplete="off">
           <div class="gtitle">ENTER PASSWORD</div>
           <input class="pw" type="password" aria-label="Password" spellcheck="false">
-          <button class="btn big enter" type="submit">ENTER</button>
+          <button class="btn enter" type="submit">ENTER${small('&nbsp;')}</button>
           <div class="pwmsg"></div>
         </form>` : ''}
         <div class="menu"${locked ? ' style="display:none"' : ''}>
-          <button class="btn big story">STORY MODE<small>${story ? `CONTINUE · ${story}` : 'NEW GAME · 3 STAGES'}</small></button>
-          ${story ? '<button class="btn newstory">NEW STORY</button>' : ''}
-          <button class="btn big sandbox">SANDBOX CHALLENGE<small>YOUR BOARD · YOUR RULES</small></button>
-          <button class="btn settings">SETTINGS</button>
+          <button class="btn story">STORY${small(story ? `CONTINUE · ${story}` : 'NEW · 3 STAGES')}</button>
+          ${story ? `<button class="btn newstory">NEW STORY${small('&nbsp;')}</button>` : ''}
+          <button class="btn sandbox">SANDBOX${small(sandbox ? `CONTINUE · ${sandbox}` : 'YOUR BOARD · YOUR RULES')}</button>
+          ${sandbox ? `<button class="btn newsandbox">NEW SANDBOX${small('&nbsp;')}</button>` : ''}
+          <button class="btn settings">SETTINGS${small('&nbsp;')}</button>
         </div>
-        <div class="splashfoot">CLICK TO START · SOUND ON (<kbd>K</kbd> MUTES)</div>
+        <div class="splashfoot">CLICK TO START · K MUTES SOUND</div>
       </div>`;
     el.querySelector('.logo')!.appendChild(makeLedLogo());
     // its own Matrix rain behind the menu
@@ -804,8 +810,12 @@ export class Hud {
       setTimeout(() => pw.focus(), 50);
     }
     el.querySelector('.story')!.addEventListener('click', () => { this.hideSplash(); this.actions.startStory(false); });
-    el.querySelector('.newstory')?.addEventListener('click', () => this.confirm('NEW STORY?', 'Erases your story progress and the whole floor. You start again at stage 1 with a new random seed.', 'NEW STORY', () => { this.hideSplash(); this.actions.startStory(true); }));
-    el.querySelector('.sandbox')!.addEventListener('click', () => this.showSandbox());
+    el.querySelector('.newstory')?.addEventListener('click', () => this.confirm('NEW STORY?', 'Erase your story progress and restart at Stage 1', 'NEW STORY', () => { this.hideSplash(); this.actions.startStory(true); }));
+    el.querySelector('.sandbox')!.addEventListener('click', () => {
+      if (this.actions.hasSave('sandbox')) { this.hideSplash(); this.actions.continueSandbox(); }
+      else this.showSandbox();
+    });
+    el.querySelector('.newsandbox')?.addEventListener('click', () => this.confirm('NEW SANDBOX?', 'Erase your saved sandbox and start a new one.', 'NEW SANDBOX', () => this.showSandbox()));
     el.querySelector('.settings')!.addEventListener('click', () => this.toggleSettings());
     this.root.appendChild(el);
     this.splashEl = el;
@@ -813,7 +823,7 @@ export class Hud {
   hideSplash() { this.splashEl?.remove(); this.splashEl = null; }
 }
 
-/** The NUMBERZ logo as glowing green LED dots on black (matches refs/logo-ref.png):
+/** The NUMBERZ logo as green LED dots on black (matches refs/logo-ref.png):
  *  the 5x7 wordmark font, each font pixel drawn as a 2x2 block of round LEDs (strokes two dots thick). */
 function makeLedLogo(): HTMLCanvasElement {
   const text = 'NUMBERZ', sub = 2, gapCols = 1;
@@ -834,17 +844,15 @@ function makeLedLogo(): HTMLCanvasElement {
   const g = c.getContext('2d')!;
   g.scale(dpr, dpr);
   const r = dot * 0.36;
-  // unlit LEDs first, then the lit ones with glow on top
+  // unlit LEDs first, then the lit ones on top
   g.fillStyle = 'rgba(0,255,102,0.07)';
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (!lit(x, y)) {
     g.beginPath(); g.arc(pad + x * dot + dot / 2, pad + y * dot + dot / 2, r, 0, Math.PI * 2); g.fill();
   }
-  g.shadowColor = '#00ff66'; g.shadowBlur = dot * 1.4;
   g.fillStyle = '#22ff77';
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (lit(x, y)) {
     g.beginPath(); g.arc(pad + x * dot + dot / 2, pad + y * dot + dot / 2, r, 0, Math.PI * 2); g.fill();
   }
-  g.shadowBlur = 0;
   g.fillStyle = 'rgba(220,255,230,0.55)';
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (lit(x, y)) {
     g.beginPath(); g.arc(pad + x * dot + dot / 2 - r * 0.3, pad + y * dot + dot / 2 - r * 0.3, r * 0.35, 0, Math.PI * 2); g.fill();

@@ -6,7 +6,7 @@
  *   2. the DRAWING: render() runs on every screen refresh and only shows the current truth.
  */
 import './style.css';
-import { Camera } from './game/camera';
+import { Camera, cameraAimedAt, visiblePlayAreaCenter } from './game/camera';
 import { Input, modeName } from './game/input';
 import { Rain } from './game/rain';
 import { arrowSeen, fmt, render, type Highlight, type ViewState } from './game/render';
@@ -72,7 +72,7 @@ const hud = new Hud(document.getElementById('hud')!, {
   selectTool: (t) => input.selectTool(t),
   toggleDelete: () => input.toggleDelete(),
   togglePause: () => { paused = !paused; },
-  clearFloor: () => { input.history.begin(world); world.clearFloor(); input.history.commit(world); onEdit(); hud.toast('FLOOR CLEARED. GLITCHES AND CPU KEPT. (CTRL+Z BRINGS IT BACK)'); },
+  clearFloor: () => { input.history.begin(world); world.clearFloor(); input.history.commit(world); onEdit(); hud.toast('BOARD CLEARED · CTRL+Z UNDOES'); },
   resetSave: () => resetGame(),
   nextStage: () => startNextStage(),
   seed: () => world.seed,
@@ -88,6 +88,7 @@ const hud = new Hud(document.getElementById('hud')!, {
   toggleGoals: () => toggleGoals(),
   undo: () => input.undo(),
   canUndo: () => input.history.canUndoOn(world),
+  goingToMenu: () => { if (dirty || peekSave(world.mode)) autosave(true); },
   toggleCorners: () => { settings.cornersCollapsed = !settings.cornersCollapsed; saveSettings(settings); sfx('click'); },
 }, settings);
 hud.setUiScale(settings.uiScale);
@@ -106,7 +107,7 @@ const input = new Input(canvas, camera, () => world, {
     if (k === 'move') navMoved = true; else navZoomed = true;
     if (navMoved && navZoomed && hud.navOpen) { hud.hideNavNote(); settings.seenNav = true; saveSettings(settings); }
   },
-  toggleMute: () => { settings.muted = !settings.muted; applySettings(); hud.toast(settings.muted ? 'SOUND MUTED (K)' : 'SOUND ON (K)'); },
+  toggleMute: () => { settings.muted = !settings.muted; applySettings(); hud.toast(settings.muted ? 'SOUND OFF (K)' : 'SOUND ON (K)'); },
   toggleGoals: () => toggleGoals(),
   escInfo: () => hud.escInfo(),
   closePanel: () => hud.closePanel(),
@@ -135,13 +136,25 @@ function saveLabel(mode: 'story' | 'sandbox'): string | null {
   return mode === 'sandbox' ? `${p.hub}×${p.hub} CPU` : p.allDone ? 'FREE BUILD' : `STAGE ${p.stage} · L${p.reached + 1}`;
 }
 
-/** The CPU close-up used when a board starts (bigger CPUs zoom out a little). */
+/**
+ * The CPU close-up used when a board starts (bigger CPUs zoom out a little).
+ * The CPU is placed at the centre of the *visible play area*: the rectangle left of the
+ * right-hand panel column (330px × UI scale), above the toolbar and status bar, and below
+ * the top button row. That way the CPU is not hidden under the panels at any window size.
+ */
+function playAreaCenter(): [number, number] {
+  return visiblePlayAreaCenter(camera.width, camera.height, settings.uiScale);
+}
 function closeUpView(): { x: number; y: number; scale: number } {
-  // close on the CPU, but zoomed out enough that the nearest glitch shows too where possible
   const h = world.hub, hc = h.x + h.size / 2, hcY = h.y + h.size / 2;
   const d = Math.min(99, ...[...world.buildings].filter((b) => b.type === 'well' && !world.glitchHidden(b)).map((b) => Math.hypot(b.x + 0.5 - hc, b.y + 0.5 - hcY)));
   const scale = Math.round(Math.min(90, Math.max(world.cpuOff ? 40 : 64, (Math.min(camera.width, camera.height) * 0.42) / d)));
-  return { x: hc, y: hcY - (camera.height * 0.17) / scale, scale }; // CPU well below the middle: room for the centered tip above it
+  const [sx, sy] = playAreaCenter();
+  return cameraAimedAt(hc, hcY, sx, sy, camera.width, camera.height, scale);
+}
+/** Fresh board: only the CPU, glitches, and any traces the game drew (the Stage 1 "0" ring). */
+function boardIsFresh(): boolean {
+  return ![...world.buildings].some((b) => b.type !== 'well' && b.type !== 'hub' && !b.auto);
 }
 function closeUp() { const v = closeUpView(); camera.x = v.x; camera.y = v.y; camera.scale = v.scale; }
 
@@ -208,7 +221,7 @@ function enterGame() {
   paused = false;
   startupSound();
   if (world.stageComplete && !world.allDone) { paused = true; hud.showStageComplete(world, () => startNextStage()); return; }
-  if (world.tick < 5 && ![...world.buildings].some((b) => b.type !== 'well' && b.type !== 'hub')) closeUp();
+  if (world.tick < 5 && boardIsFresh()) closeUp();
   if (!settings.seenNav) {
     navMoved = navZoomed = false;
     hud.showNavNote(() => { settings.seenNav = true; saveSettings(settings); });
@@ -224,20 +237,19 @@ function continueSandbox() {
   migrationNotice();
   lastDelivered = world.totalDelivered;
   input.tool = null; input.deleteMode = false; input.selected = null;
-  paused = false;
   setLastMode('sandbox');
   hud.hideTipBox();
-  startupSound();
   hud.toast(`SANDBOX · ${world.hub.size}×${world.hub.size} CPU · SEED ${world.seed}`, 'cyan');
+  enterGame();
 }
 
 function onEdit() { dirty = true; }
 
-/** v0.9: tell the player once when a 0.8 save's Mergers / Routers were turned into plain traces. */
+/** Tell the player once when an old save's removed pieces were turned into plain streams. */
 function migrationNotice() {
   const n = lastMigration.mergers + lastMigration.routers;
   if (!n) return;
-  hud.toast(`SAVE FROM 0.8: ${n} MERGER/ROUTER SQUARE${n > 1 ? 'S' : ''} BECAME PLAIN TRACE${n > 1 ? 'S' : ''} (THE WORMHOLE REPLACES THEM).`, 'wrap');
+  hud.toast(`OLD SAVE: ${n} REMOVED PIECE${n > 1 ? 'S' : ''} TURNED INTO STREAMS. CHECK THOSE SPOTS.`, 'wrap');
   lastMigration.mergers = lastMigration.routers = 0;
 }
 
@@ -286,7 +298,7 @@ function backToStory() {
   autosave(true); // keep the sandbox save
   world = loadGame(camera, 'story') ?? new World();
   migrationNotice();
-  if (world.tick === 0 && world.buildings.size === [...world.buildings].filter((b) => b.type === 'well' || b.type === 'hub').length) closeUp();
+  if (world.tick === 0 && boardIsFresh()) closeUp();
   lastDelivered = world.totalDelivered;
   input.tool = null; input.deleteMode = false; input.selected = null;
   paused = false;
@@ -302,16 +314,16 @@ function startNextStage() {
   input.tool = null; input.deleteMode = false; input.selected = null;
   paused = false;
   autosave(true);
-  if (world.allDone) hud.toast(world.mode === 'sandbox' ? 'SANDBOX CLEARED. FREE BUILD.' : 'STORY COMPLETE. FREE BUILD · GLITCHES HAVE ALL 4 OUTPUTS.');
+  if (world.allDone) hud.toast(world.mode === 'sandbox' ? 'SANDBOX CLEARED · FREE BUILD' : 'STORY COMPLETE · FREE BUILD');
   else if (world.stage !== was) {
-    hud.toast(`STAGE ${world.stage} · ${STAGES[world.stage - 1].hub}×${STAGES[world.stage - 1].hub} CPU · ${world.levelCount} STREAMS · GLITCHES FEED ${world.wellOutputs} SIDES`);
+    hud.toast(`STAGE ${world.stage} · ${world.levelCount} LEVELS · GLITCHES FEED ${world.wellOutputs} SIDES`);
     startDrawout([...world.buildings].filter((b) => b.type === 'well'));
   }
 }
 
 /**
- * What the first tips point at, while their step is not done yet (pulsing glow on the toolbar and the board):
- *   S1L1: the Trace button, pin L1 and the wells.   S1L2: the Adder button, pin L2 (and the corners while the tip is open).
+ * What the first tips point at, while their step is not done yet (pulsing highlight on the toolbar and the board):
+ *   S1L1: the Stream button, pin L1 and the glitches.   S1L2: the Add button, pin L2 (and the corners while the tip is open).
  */
 function updateHighlights(): Highlight | null {
   let tools: ToolId[] = [];
@@ -331,15 +343,15 @@ function showFirstTips() {
   if (world.mode !== 'story' || world.stage !== 1 || world.allDone) return;
   if (world.reached === 0 && !world.cornersOn && !settings.seenTipL1) {
     hud.showTipBox('WELCOME TO NUMBERZ',
-      '<b>Glitches</b> leak raw, unstable number streams. The CPU only accepts a stream once a <b>tool</b> has transformed it. The one exception: the <b>0</b> above the CPU, which switches it on.<br><br>1. Press <kbd>1</kbd> for the <b>Trace</b> tool.<br>2. Drag from the <b>end of the 0 stream</b> down to the <b>glowing pin</b>.<br><br>The <b>?</b> glitches reveal their numbers once the CPU is on.',
+      '<ul><li>Select the stream tool from the toolbar or hit [1]</li><li>Connect the 0 with the CPU to start the game.</li></ul>',
       () => { settings.seenTipL1 = true; saveSettings(settings); });
   } else if (world.reached >= 1 && !settings.seenTipL2) showTipL2();
 }
 function showTipL2() {
   if (settings.seenTipL2) return;
   settings.seenTipL1 = true;
-  hud.showTipBox('TIP · THE CORNERS',
-    'The CPU is on and the glitches drew their numbers. Make <b>1 + 2</b> with <b>Add</b> (<kbd>2</kbd>): continue the 1 and 2 streams into two of its pins (or <kbd>Shift</kbd> + right-click a stream away and draw your own), arrow toward pin <b>L2</b>.<br><br>The cyan <b>corners</b> unlock tools: feed one its number (tool-made) 5 times. Any <b>even</b> number at the top-left gives Multiply.',
+  hud.showTipBox('Unlocking Tools',
+    '<ul><li>The CPU is now ON and Glitched numbers are streaming onto the board!</li><li>Use your tools to transform the glitches into usable numbers, raw/glitched numbers are NOT accepted by the CPU.</li><li>Supply the green side inputs of the CPU with the requested numbers.</li><li>The cyan corners are optional but recommended as they will unlock new tools for use.</li></ul>',
     () => { settings.seenTipL2 = true; saveSettings(settings); });
 }
 
@@ -373,7 +385,7 @@ function handleEvents() {
     } else if (e.kind === 'unlock') {
       dirty = true;
       sfx('level');
-      hud.toast(`L${e.level} UNLOCKED · CPU WANTS ${fmt(world.goals[e.level - 1])}`);
+      hud.toast(`L${e.level} OPEN · WANTS ${fmt(world.goals[e.level - 1])}`);
       if (world.mode === 'story' && world.stage === 1 && e.level === 2) showTipL2();
     } else if (e.kind === 'corners') {
       dirty = true;
@@ -383,17 +395,17 @@ function handleEvents() {
     } else if (e.kind === 'broken') {
       dirty = true;
       audio.stopRiser(false); // a stream broke during the hold: the build-up fades out
-      hud.toast(`STREAM L${e.level} BROKEN · RECONNECT ${fmt(world.goals[e.level - 1])} TO CONTINUE`, 'bad');
+      hud.toast(`L${e.level} BROKEN · RECONNECT ${fmt(world.goals[e.level - 1])}`, 'bad');
     } else if (e.kind === 'upgrade') {
       dirty = true;
       const tr = UPGRADES.tracks[e.track];
-      hud.toast(`${tr.name} CORNER · TIER ${e.tier} · UNLOCKED: ${e.reward.toUpperCase()}`, 'cyan');
+      hud.toast(`UNLOCKED: ${e.reward.toUpperCase()} (${tr.name} CORNER)`, 'cyan');
       sfx('unlock');
     } else if (e.kind === 'reject' && e.raw) {
       const now = performance.now();
       if (now - lastRawToast > 6000) {
         lastRawToast = now;
-        hud.centerAlert(`<div class="ah">RAW ${fmt(e.v)} REFUSED</div><div>The CPU only takes numbers <b>made by a tool</b>.<br>Run it through a tool on the toolbar first.</div>`, 'bad', 4000, true);
+        hud.centerAlert(`<div class="ah">RAW ${fmt(e.v)} REFUSED</div><div>The CPU only takes tool-made numbers. Run it through a tool first.</div>`, 'bad', 4000, true);
         sfx('error');
       }
     } else if (e.kind === 'clamp') {
@@ -404,8 +416,8 @@ function handleEvents() {
         settings.seenClamp = true; saveSettings(settings);
         const cap = e.cap;
         hud.centerAlert(e.neg
-          ? `<div class="ah">−${cap} IS THE LOWEST, NUMBERS STOP THERE</div><div>${text.slice(6)}. Below −${cap}, a result just stays at −${cap}.</div>`
-          : `<div class="ah">${cap} IS THE MAX, NUMBERS STOP THERE</div><div>${text.slice(6)}. Anything bigger than ${cap} just stays at ${cap}.</div>`, 'warn', 5500);
+          ? `<div class="ah">−${cap} IS THE LOWEST</div><div>${text.slice(6)}. Lower results stay at −${cap}.</div>`
+          : `<div class="ah">${cap} IS THE MAX</div><div>${text.slice(6)}. Bigger results stay at ${cap}.</div>`, 'warn', 5500);
         sfx('notice');
         wrapToasts.set(text, now);
       } else if ((wrapToasts.get(text) ?? -1e9) < now - 10000) { wrapToasts.set(text, now); hud.toast(text, 'wrap'); }
@@ -419,42 +431,42 @@ function statusLine(): [string, string] {
   const now = performance.now();
   if (now < deniedUntil) return [`ACCESS DENIED. ${deniedMsg}`, 'bad'];
   if (now < modeUntil) return [`MODE · ${modeMsg}`, 'ok'];
-  if (paused && !hud.modalOpen) return ['SYSTEM PAUSED. PRESS SPACE TO RESUME.', 'warn'];
+  if (paused && !hud.modalOpen) return ['PAUSED · SPACE TO RESUME', 'warn'];
   const rj = world.lastReject;
   if (rj && world.tick - rj.tick < TICK_HZ * 2) {
     const hp = world.hubPin(rj.x, rj.y, rj.side);
     if (hp?.kind === 'goal') {
       const st = world.levelState(hp.index);
-      if (st === 'locked') return [`CPU REFUSED ${fmt(rj.v)}. PIN L${hp.index + 1} IS LOCKED UNTIL EARLIER STREAMS ARE LIVE.`, 'warn'];
-      if (rj.v === world.goals[hp.index]) return [`CPU REFUSED RAW ${fmt(rj.v)}. IT ONLY TAKES NUMBERS MADE BY A TOOL.`, 'warn'];
-      return [`CPU REFUSED ${fmt(rj.v)}. PIN L${hp.index + 1} EXPECTS ${fmt(world.goals[hp.index])}. USE A ROUTER TO SEND SPARES ELSEWHERE.`, 'warn'];
+      if (st === 'locked') return [`PIN L${hp.index + 1} REFUSED ${fmt(rj.v)}: GET EARLIER LEVELS LIVE FIRST`, 'warn'];
+      if (rj.v === world.goals[hp.index]) return [`CPU REFUSED RAW ${fmt(rj.v)}: TOOL-MADE NUMBERS ONLY`, 'warn'];
+      return [`PIN L${hp.index + 1} REFUSED ${fmt(rj.v)}: IT WANTS ${fmt(world.goals[hp.index])}`, 'warn'];
     }
     if (hp?.kind === 'corner') {
       const tr = UPGRADES.tracks[hp.track];
       const g = world.upgradeGoal(hp.track);
-      if (!world.cornersOn) return ['CORNERS ARE OFF UNTIL THE CPU IS SWITCHED ON (LEVEL 1).', 'warn'];
-      if (!g) return [`${tr.name} CORNER IS DONE. EVERYTHING THERE IS UNLOCKED.`, 'warn'];
+      if (!world.cornersOn) return ['CORNERS ARE OFF UNTIL L1', 'warn'];
+      if (!g) return [`${tr.name} CORNER IS DONE`, 'warn'];
       return [`${tr.name} CORNER REFUSED ${fmt(rj.v)}. WANTS TOOL-MADE ${tierLabel(g)}.`, 'warn'];
     }
     return [`CPU REFUSED ${fmt(rj.v)}.`, 'warn'];
   }
-  if (input.deleteMode) return ['DELETE ARMED. CLICK OR DRAG TO REMOVE. ESC TO DISARM.', 'bad'];
+  if (input.deleteMode) return ['DELETE: CLICK OR DRAG TO REMOVE · ESC STOPS', 'bad'];
   if (input.selected && !input.tool && world.buildings.has(input.selected)) {
     const st = input.selected.type;
-    if (st === 'wormin' || st === 'wormout') return ['SELECTED: WORMHOLE · RIGHT-CLICK DELETES BOTH ENDS · ESC DESELECT', 'ok'];
+    if (st === 'wormin' || st === 'wormout') return ['WORMHOLE · RIGHT-CLICK DELETES BOTH ENDS', 'ok'];
     const id = TOOL_ORDER.find((k) => TOOL_INFO[k].type === st);
-    if (id) return [`SELECTED: ${TOOL_INFO[id].label} · R ROTATE · RIGHT-CLICK DELETE · ESC DESELECT`, 'ok'];
+    if (id) return [`${TOOL_INFO[id].label} SELECTED · R ROTATE · RIGHT-CLICK DELETE`, 'ok'];
   }
   if (input.tool) {
     const t = TOOL_INFO[input.tool];
     if (input.tool === 'wormhole') {
       const wp = input.wormPending;
-      if (wp) return [input.wormReach.length ? 'WORMHOLE: CLICK A LIT SQUARE (1–4 AHEAD) FOR THE EXIT · ESC OR RIGHT-CLICK CANCELS' : 'WORMHOLE: NO FREE SQUARE AHEAD FOR THE EXIT · ESC CANCELS', 'ok'];
-      return [`WORMHOLE ARMED. CLICK THE ENTRANCE, THEN THE EXIT 1–4 SQUARES AHEAD · R TURNS IT · FACING ${['UP', 'RIGHT', 'DOWN', 'LEFT'][input.rot]}`, ''];
+      if (wp) return [input.wormReach.length ? 'CLICK A LIT SQUARE FOR THE EXIT · ESC CANCELS' : 'NO FREE SQUARE AHEAD · ESC CANCELS', 'ok'];
+      return [`WORMHOLE: CLICK ENTRANCE, THEN EXIT (1–4 AHEAD) · R TURNS · FACING ${['UP', 'RIGHT', 'DOWN', 'LEFT'][input.rot]}`, ''];
     }
-    if (input.tool === 'belt') return [`TRACE ARMED. DRAG TO DRAW · R ROTATE · RIGHT-CLICK DELETE · ESC DROP`, ''];
+    if (input.tool === 'belt') return [`STREAM: DRAG TO DRAW · RIGHT-CLICK DELETES · ESC DROPS`, ''];
     const tmode = HAS_MODE.has(TOOL_INFO[input.tool].type) ? ` · T: ${modeName(input.tool, input.placeMode[input.tool] ?? 0)}` : '';
-    return [`${t.label} ARMED. CLICK TO PLACE · R ROTATE${tmode} · FACING ${['UP', 'RIGHT', 'DOWN', 'LEFT'][input.rot]}`, ''];
+    return [`${t.label}: CLICK TO PLACE · R ROTATE${tmode} · FACING ${['UP', 'RIGHT', 'DOWN', 'LEFT'][input.rot]}`, ''];
   }
   const hv = input.hover ? world.get(input.hover[0], input.hover[1]) : undefined;
   if (hv) {
@@ -462,18 +474,18 @@ function statusLine(): [string, string] {
       const hp = world.hubPin(input.hover![0], input.hover![1], 0) ?? world.hubPin(input.hover![0], input.hover![1], 2);
       if (hp?.kind === 'corner') {
         const g = world.upgradeGoal(hp.track);
-        return [g ? `${UPGRADES.tracks[hp.track].name} CORNER: ${world.upCount[hp.track]}/${g.count} × TOOL-MADE ${tierLabel(g)} → ${g.reward.toUpperCase()}` : world.cornersOn ? 'CORNER DONE.' : 'CORNERS WAKE WHEN THE CPU IS SWITCHED ON.', ''];
+        return [g ? `${UPGRADES.tracks[hp.track].name} CORNER: ${world.upCount[hp.track]}/${g.count} TOOL-MADE ${tierLabel(g)} → ${g.reward.toUpperCase()}` : world.cornersOn ? 'CORNER DONE.' : 'CORNERS WAKE AFTER L1.', ''];
       }
-      return ['CPU: GOAL PINS ON EACH EDGE (ONE PER LEVEL, LABELED L#). CYAN CORNERS UNLOCK TOOLS. TOOL-MADE NUMBERS ONLY.', ''];
+      return ['CPU: ONE PIN PER LEVEL (L1, L2…) · CORNERS UNLOCK TOOLS · TOOL-MADE NUMBERS ONLY', ''];
     }
-    if (hv.type === 'well' && world.glitchHidden(hv)) return ['GLITCH ?: HIDDEN UNTIL THE CPU IS ON.', ''];
+    if (hv.type === 'well' && world.glitchHidden(hv)) return ['GLITCH ?: SHOWS ITS NUMBER AFTER L1', ''];
     if (hv.type === 'well') {
       const conn = ([0, 1, 2, 3] as const).filter((d) => world.wellSideConnected(hv, d)).length;
-      return [`GLITCH ${hv.value}: RAW, UNSTABLE STREAM · ${hv.outs.length}/${world.wellOutputs} SIDES${conn > hv.outs.length ? ` · RED X = THIS STAGE ALLOWS ${world.wellOutputs}` : ''}`, ''];
+      return [`GLITCH ${hv.value}: RAW, UNSTABLE STREAM · ${hv.outs.length}/${world.wellOutputs} SIDES${conn > hv.outs.length ? ` · RED X: ONLY ${world.wellOutputs} SIDES THIS STAGE` : ''}`, ''];
     }
     if (hv.type === 'wormin' || hv.type === 'wormout') {
       const linked = hv.type === 'wormin' ? world.wormExitOf(hv) : world.wormEntranceOf(hv);
-      return [`WORMHOLE ${hv.type === 'wormin' ? 'ENTRANCE' : 'EXIT'}${linked ? '' : ' (NOT LINKED)'} · CARRIES NUMBERS ${hv.type === 'wormin' ? 'TO ITS EXIT' : 'FROM ITS ENTRANCE'} · Q COPY · RIGHT-CLICK DELETES BOTH ENDS`, ''];
+      return [`WORMHOLE ${hv.type === 'wormin' ? 'ENTRANCE' : 'EXIT'}${linked ? '' : ' (NOT LINKED)'} · Q COPY · RIGHT-CLICK DELETES BOTH`, ''];
     }
     const id = TOOL_ORDER.find((k) => TOOL_INFO[k].type === hv.type);
     if (!id) return ['', ''];
@@ -484,15 +496,15 @@ function statusLine(): [string, string] {
     let modeTxt = '';
     if (HAS_MODE.has(hv.type)) modeTxt = ` · ${modeName(hv.type, world.modeOf(hv))} (T SWITCHES)`;
     if (hv.type === 'repeater') held = ` [IN=${f(hv.a)} OUT=${f(hv.out)}${hv.out !== null ? ` ×${hv.rep}` : ''}]`;
-    if (hv.blocked) return [`DIVIDER: ${f(hv.a)} ÷ 0 CAN'T BE DONE, SO IT WAITS. FEED B SOMETHING OTHER THAN 0.`, 'warn'];
+    if (hv.blocked) return [`DIVIDE: ${f(hv.a)} ÷ 0 IS NOT ALLOWED. FEED B ANYTHING BUT 0.`, 'warn'];
     return [`${TOOL_INFO[id].label}${held}${modeTxt} · R ROTATE · Q COPY · RIGHT-CLICK DELETE`, ''];
   }
-  if (world.allDone) return [world.mode === 'sandbox' ? 'SANDBOX CLEARED. FLOOR OPEN.' : 'SYSTEM ONLINE. STORY COMPLETE. FLOOR OPEN.', ''];
+  if (world.allDone) return [world.mode === 'sandbox' ? 'SANDBOX CLEARED · FREE BUILD' : 'STORY COMPLETE · FREE BUILD', ''];
   const live = world.liveNow.filter(Boolean).length;
   const cur = world.current;
   if (cur === -1) return [`ALL ${world.levelCount} STREAMS LIVE. HOLDING… ${Math.min(world.holdTicks / TICK_HZ, 99).toFixed(1)}s`, 'ok'];
-  if (world.levelState(cur) === 'broken') return [`STREAM L${cur + 1} BROKEN. RECONNECT ${fmt(world.goals[cur])} TO PIN L${cur + 1}.`, 'bad'];
-  if (!world.cornersOn && world.mode === 'story') return ['CPU OFFLINE. CONTINUE THE 0 STREAM (ABOVE THE CPU) INTO THE GLOWING PIN.', 'warn'];
+  if (world.levelState(cur) === 'broken') return [`L${cur + 1} BROKEN · RECONNECT ${fmt(world.goals[cur])} TO PIN L${cur + 1}`, 'bad'];
+  if (!world.cornersOn && world.mode === 'story') return ['CPU OFF · RUN THE 0 STREAM INTO THE GLOWING PIN', 'warn'];
   if (world.tick - lastDeliveryTick < TICK_HZ * 1.5) return [`SYSTEM ONLINE. ${live}/${world.levelCount} STREAMS LIVE. NEXT: ${fmt(world.goals[cur])} INTO PIN L${cur + 1}.`, ''];
   return [`SYSTEM ONLINE. AWAITING ${fmt(world.goals[cur])} ON PIN L${cur + 1}.`, ''];
 }
@@ -521,7 +533,7 @@ function frame(t: number) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const view: ViewState = {
     tool: input.tool, rot: input.rot, deleteMode: input.deleteMode, hover: input.hover,
-    previews: settings.previews, glow: settings.glow, time: t / 1000, alpha: paused ? 0 : acc / DT, placeMode: input.placeMode,
+    previews: settings.previews, time: t / 1000, alpha: paused ? 0 : acc / DT, placeMode: input.placeMode,
     ui: settings.uiScale, selected: input.selected, hl: hlBoard, avoid: hud.tipRect(),
     wormPending: input.wormPending, wormReach: input.wormReach,
   };
@@ -533,18 +545,18 @@ function frame(t: number) {
     const where = world.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${world.stage}/${LAST_STAGE}${world.allDone ? '✓' : ''}`;
     hud.update(world, {
       tool: input.tool, deleteMode: input.deleteMode, paused, status, statusClass: cls,
-      meta: `${where} · SEED ${world.seed} · TOKENS ${world.tokenCount()} · ZOOM ${Math.round((camera.scale / 56) * 100)}% · ${Math.round(fps)} FPS`,
+      meta: `${where} · NUMBERS ${world.tokenCount()} · ZOOM ${Math.round((camera.scale / 56) * 100)}% · ${Math.round(fps)} FPS`,
     });
   }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
-if (world.tick === 0 && ![...world.buildings].some((b) => b.type !== 'well' && b.type !== 'hub')) closeUp();
-// The title screen comes first. The game waits behind it (paused) until STORY MODE or SANDBOX CHALLENGE.
+if (world.tick === 0 && boardIsFresh()) closeUp();
+// The title screen comes first. The game waits behind it (paused) until Story or Sandbox.
 hud.showSplash();
 migrationNotice();
-if (hadOldSave) hud.toast('NEW BUILD: YOUR SAVE FROM BUILD 0.1/0.2 CAN\'T CARRY OVER TO THE NEW STAGES, SO THIS IS A FRESH GAME.', 'wrap');
+if (hadOldSave) hud.toast('YOUR VERY OLD SAVE CAN\'T BE USED. STARTING FRESH.', 'wrap');
 if (forcedSeed !== undefined) history.replaceState(null, '', location.pathname); // a reload continues the save
 void CORNER_SHORT;
 
@@ -564,6 +576,8 @@ void CORNER_SHORT;
   audio,
   applySettings: () => applySettings(),
   showSplash: () => hud.showSplash(),
+  playAreaCenter,
+  closeUpView,
   get drawout() { return drawout ? { laid: drawout.laid, strokes: drawout.strokes.length, finished: drawout.finished, cells: drawout.strokes.map((st) => ({ v: st.glitch.value, gx: st.glitch.x, gy: st.glitch.y, n: st.cells.length })) } : null; },
   get camAnim() { return !!camAnim; },
   skipDrawout: () => skipDrawout(),

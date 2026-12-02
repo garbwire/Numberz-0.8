@@ -59,7 +59,7 @@ describe('0.6 hotkeys', () => {
   it('Add and Root keep their place in the corner ladders (Root = top-left tier 2, any odd)', () => {
     expect(TOOL_INFO.adder.label).toBe('ADD');
     expect(upgrades.tracks[0].tiers[1].unlocks).toEqual(['root']);
-    expect(upgrades.tracks[0].tiers[1].reward).toMatch(/Root/);
+    expect(upgrades.tracks[0].tiers[1].reward).toMatch(/Sum/);
   });
 });
 
@@ -108,7 +108,7 @@ describe('0.5 → 0.6 saves', () => {
     const w = new World(5); w.unlockAll();
     w.place('root', 40, 40, 1, undefined, true);
     const d = JSON.parse(JSON.stringify(serialize(w, new Camera())));
-    expect(d.version).toBe(8); // v0.9 writes v8
+    expect(d.version).toBe(9); // v1.0 writes v9
     expect(d.buildings.find((b: { t: string }) => b.t === 'root')).toBeTruthy();
   });
 });

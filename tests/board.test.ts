@@ -14,8 +14,10 @@ describe('story stages (approved GOALS.md)', () => {
     expect(STAGES[2].goals).toEqual([21, 36, 44, -5, 56, 0, 67, -18, 77, 85, -62, 98]);
     for (const s of STAGES) {
       expect(s.goals.length).toBe(4 * (s.hub - 2)); // one goal pin per level
-      expect(s.hints.length).toBe(s.goals.length);
     }
+    expect(STAGES[0].hints.length).toBe(4); // Stage 1 keeps its four start hints
+    expect(STAGES[1].hints).toEqual([]); // 1.0: Stage 2 and 3 goal hints removed
+    expect(STAGES[2].hints).toEqual([]);
   });
 
   it('well POSITIONS change with the seed; the numbers never do', () => {

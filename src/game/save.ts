@@ -2,7 +2,7 @@
  * Save and load with localStorage (a small notebook the browser keeps on THIS computer).
  * No accounts, no server.
  *
- * SAVE FORMAT v8 (JSON, build 0.9; v7 = 0.8, v6 = 0.7, v5 = 0.6, v4 = 0.5, v3 = 0.3–0.4 all load and are migrated, see migrateMode()).
+ * SAVE FORMAT v9 (JSON, build 1.0; v8 = 0.9, v7 = 0.8, v6 = 0.7, v5 = 0.6, v4 = 0.5, v3 = 0.3–0.4 all load and are migrated, see migrateMode()).
  * v0.9: Mergers and Routers no longer exist. In an older save each one becomes a plain trace on the same square facing the
  * same way (a Merger takes its input from the side that is fed, back first; a Router passes straight through), so the
  * stream that ran through it keeps running; a Router's side outputs and a Merger's extra inputs are lost (see lastMigration).
@@ -39,10 +39,10 @@ import { ALL_UNLOCKS, TOOL_ORDER, TOOL_INFO, World } from './world';
 export const SAVE_KEY = 'numberz.save.v3';
 export const SANDBOX_KEY = 'numberz.sandbox.v3';
 export const OLD_KEYS = ['numberz.save.v2', 'numberz.save.v1'];
-const VERSION = 8;
-/** Save versions this build can read (3 = builds 0.3–0.4, 4 = build 0.5; both migrated on load). */
-const READABLE = [3, 4, 5, 6, 7, 8];
-/** v0.9: what the last load converted (Mergers / Routers → traces), for a one-time notice. */
+const VERSION = 9;
+/** Save versions this build can read (3 = builds 0.3–0.4 … 8 = build 0.9; all migrated on load). */
+const READABLE = [3, 4, 5, 6, 7, 8, 9];
+/** What the last load converted (old Mergers / Routers → streams), for a one-time notice. */
 export const lastMigration = { mergers: 0, routers: 0 };
 /** Machine / tool ids renamed between builds (0.6: Digit Sum became Root). */
 export const RENAMED: Record<string, string> = { digitsum: 'root' };

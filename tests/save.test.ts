@@ -23,7 +23,7 @@ describe('save format v5 (0.6; still reads v4 from 0.5 and v3 from 0.4)', () => 
     const cam = new Camera();
     cam.x = 3; cam.y = -2; cam.scale = 40;
     const data = JSON.parse(JSON.stringify(serialize(w, cam)));
-    expect(data.version).toBe(8); // v0.9 writes v8
+    expect(data.version).toBe(9); // v1.0 writes v9
     expect(data.seed).toBe(4242);
     const cam2 = new Camera();
     const w2 = deserialize(data, cam2);

@@ -1,4 +1,4 @@
-/** A tiny 5x7 pixel font, just for the glowing NUMBERZ wordmark. */
+/** A tiny 5x7 pixel font, just for the NUMBERZ wordmark. */
 export const GLYPHS: Record<string, string[]> = {
   N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
   U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],

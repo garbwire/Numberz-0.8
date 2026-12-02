@@ -61,17 +61,17 @@ export function escAction(info: EscInfo, armed: boolean, selected: boolean): Esc
 /** "TL · 37"-style text for where a locked tool comes from. */
 export function lockText(id: string): string {
   const src = unlockSource(id);
-  if (src.kind === 'L1') return 'LEVEL 1';
+  if (src.kind === 'L1') return 'L1';
   if (src.kind === 'corner') return `${CORNER_SHORT[src.track]} · ${tierLabel(UPGRADES.tracks[src.track].tiers[src.tier])}`;
   return '';
 }
 export function lockSentence(id: string): string {
   const src = unlockSource(id);
-  if (src.kind === 'L1') return 'switch the CPU on (L1)';
+  if (src.kind === 'L1') return 'finish Level 1';
   if (src.kind === 'corner') {
     const tr = UPGRADES.tracks[src.track], t = tr.tiers[src.tier];
     const what = t.target !== undefined ? tierLabel(t) : `any ${t.type === 'even' ? 'even' : 'odd'}`;
-    return `${what} ×${t.count} to ${tr.corner.toLowerCase()}`;
+    return `feed ${what} ×${t.count} to the ${tr.corner.toLowerCase()} corner`;
   }
   return '';
 }
@@ -79,8 +79,8 @@ export function lockSentence(id: string): string {
 /** What a machine's mode means, for messages: the order of a Subtractor / Combine, rounding, +1 / −1. */
 export function modeName(type: string, m: number): string {
   switch (type) {
-    case 'subtractor': return m ? 'B − A (ORDER FLIPPED)' : 'A − B';
-    case 'combine': return m ? 'B THEN A (ORDER FLIPPED)' : 'A THEN B';
+    case 'subtractor': return m ? 'B − A' : 'A − B';
+    case 'combine': return m ? 'B, A' : 'A, B';
     case 'divider': return m ? 'ROUND UP' : 'ROUND DOWN';
     case 'incdec': return m ? '−1' : '+1';
     default: return '';
@@ -139,7 +139,7 @@ export class Input {
   selectTool(t: ToolId | null) {
     if (t && !this.world().isUnlocked(t)) {
       const w = this.world();
-      if (w.sandbox?.disabled.includes(t)) this.hooks.onDenied(`${TOOL_INFO[t].label} IS OFF IN THIS SANDBOX (HANDICAP).`);
+      if (w.sandbox?.disabled.includes(t)) this.hooks.onDenied(`${TOOL_INFO[t].label} IS OFF IN THIS SANDBOX`);
       else this.hooks.onDenied(`${TOOL_INFO[t].label} LOCKED: ${lockSentence(t).toUpperCase()}.`);
       return;
     }
@@ -272,7 +272,7 @@ export class Input {
   private placeChip(x: number, y: number) {
     const w = this.world();
     this.lastPlaced = [x, y];
-    if (!w.canPlace(x, y)) { this.hooks.onDenied(w.get(x, y)?.type === 'well' ? 'GLITCHES CANNOT BE BUILT OVER.' : 'THE CPU OCCUPIES THAT SPACE.'); return; }
+    if (!w.canPlace(x, y)) { this.hooks.onDenied(w.get(x, y)?.type === 'well' ? "CAN'T BUILD ON A GLITCH" : "CAN'T BUILD ON THE CPU"); return; }
     if (this.tool === 'wormhole') { this.placeWorm(x, y); return; }
     const b = w.place(this.tool!, x, y, this.rot);
     if (!b) return;
@@ -287,19 +287,19 @@ export class Input {
     const p = this.wormPending;
     if (p) {
       if (!w.wormReach(p.x, p.y, p.dir).some(([a, b]) => a === x && b === y)) {
-        this.hooks.onDenied('THE EXIT GOES ON A LIT SQUARE: 1–4 SQUARES STRAIGHT AHEAD OF THE ENTRANCE (ESC CANCELS).');
+        this.hooks.onDenied('PUT THE EXIT ON A LIT SQUARE (ESC CANCELS)');
         return;
       }
       if (w.placeWormExit(x, y, p.dir)) { this.wormAt = null; this.hooks.onEdit(); this.hooks.onSound?.('warp'); this.hooks.onMode('WORMHOLE LINKED'); }
       return;
     }
-    if (!w.wormReach(x, y, this.rot).length) { this.hooks.onDenied('NO ROOM FOR AN EXIT: A WORMHOLE NEEDS AN EMPTY SQUARE 1–4 AHEAD (R TURNS IT).'); return; }
+    if (!w.wormReach(x, y, this.rot).length) { this.hooks.onDenied('NO EMPTY SQUARE 1–4 AHEAD (R TURNS IT)'); return; }
     const b = w.place('wormhole', x, y, this.rot);
     if (!b) return;
     this.wormAt = { x, y, dir: this.rot };
     this.hooks.onEdit();
     this.hooks.onSound?.('place');
-    this.hooks.onMode('NOW CLICK A LIT SQUARE FOR THE EXIT');
+    this.hooks.onMode('CLICK A LIT SQUARE FOR EXIT');
   }
 
   // ---------------------------------------------------------------- traces
@@ -436,7 +436,7 @@ export class Input {
       return;
     }
     if (b) { w.toggleMode(b); this.hooks.onMode(`${TOOL_INFO[b.type as ToolId].label}: ${modeName(b.type, b.mode)}`); this.hooks.onEdit(); return; }
-    this.hooks.onDenied('T SWITCHES A SUBTRACTOR, COMBINE, DIVIDER OR +1/−1: HOVER ONE (OR ARM ONE) FIRST.');
+    this.hooks.onDenied('NO ALTERNATE [T] OPTION');
   }
 
   /**

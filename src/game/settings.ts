@@ -5,8 +5,7 @@
  *  rain        'off' | 'dim' | 'on'  - falling-digit rain behind the floor (default: dim = very faint)
  *  rainSpeed   0.25 .. 2             - how fast the digits fall
  *  rainDensity 0.1 .. 1              - how many columns are falling
- *  previews    on/off                - "a + b = r" labels over machines
- *  glow        on/off                - neon glow (turn off on slow computers)
+ *  previews    on/off                - "a + b = r" labels over tools
  *  uiScale     1 / 1.25 / 1.5        - text and UI size: Small / Normal (default) / Large (v0.5; in 0.4 these were
  *                                      called Normal / Large / X-Large, so a saved value keeps its size)
  *  goalsCollapsed on/off             - stage goals panel folded to a thin bar (v0.5, G; v0.7: folded on every new game)
@@ -20,7 +19,6 @@ export interface Settings {
   rainSpeed: number;
   rainDensity: number;
   previews: boolean;
-  glow: boolean;
   seenHelp: boolean;
   seenTipL1: boolean; // first-time tip at Stage 1 Level 1
   seenTipL2: boolean; // first-time tip at Stage 1 Level 2 (the corners)
@@ -35,7 +33,7 @@ export interface Settings {
 }
 
 export const SETTINGS_KEY = 'numberz.settings.v1';
-export const DEFAULT_SETTINGS: Settings = { rain: 'dim', rainSpeed: 0.6, rainDensity: 0.45, previews: true, glow: true, seenHelp: false, seenTipL1: false, seenTipL2: false,
+export const DEFAULT_SETTINGS: Settings = { rain: 'dim', rainSpeed: 0.6, rainDensity: 0.45, previews: true, seenHelp: false, seenTipL1: false, seenTipL2: false,
   uiScale: 1.25, musicVol: 0.45, sfxVol: 0.7, muted: false, seenClamp: false, seenNav: false, goalsCollapsed: true, cornersCollapsed: false };
 
 export function loadSettings(): Settings {
@@ -55,6 +53,7 @@ export function loadSettings(): Settings {
     s.musicVol = clampNum(s.musicVol, 0, 1, DEFAULT_SETTINGS.musicVol);
     s.sfxVol = clampNum(s.sfxVol, 0, 1, DEFAULT_SETTINGS.sfxVol);
     s.muted = s.muted === true;
+    delete (s as unknown as Record<string, unknown>).glow; // 1.0: the glow setting is gone
     return s;
   } catch {
     return { ...DEFAULT_SETTINGS };

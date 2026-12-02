@@ -46,3 +46,21 @@ export class Camera {
     this.y = Math.min(lim, Math.max(-lim, this.y));
   }
 }
+
+/**
+ * Centre of the visible play area (CSS pixels): left of the right-hand panel column
+ * (330px × UI scale), above the toolbar + status bar, and below the top button row.
+ * At very small windows the box is given a minimum size so the centre still exists.
+ */
+export function visiblePlayAreaCenter(width: number, height: number, ui: number): [number, number] {
+  const left = 0;
+  const right = width - (14 + 330 * ui);
+  const top = 12 + 48 * ui;
+  const bottom = height - (10 + 26 * ui + 84 * ui);
+  return [(left + Math.max(left + 80, right)) / 2, (top + Math.max(top + 80, bottom)) / 2];
+}
+
+/** Camera (x, y) so the world point (wx, wy) sits at screen pixel (sx, sy). */
+export function cameraAimedAt(wx: number, wy: number, sx: number, sy: number, width: number, height: number, scale: number): { x: number; y: number; scale: number } {
+  return { x: wx - (sx - width / 2) / scale, y: wy - (sy - height / 2) / scale, scale };
+}

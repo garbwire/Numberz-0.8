@@ -1,7 +1,7 @@
 /**
  * Drawing only. Reads the World and the camera, paints the Canvas. Never changes game rules.
- * Look: near-black board, faint grid, glowing circuit-trace belts with 45° chamfered corners and
- * solder pads, machines as small chips, the hub as a CPU with a glowing core.
+ * Look: near-black board, faint grid, circuit-stream belts with 45° chamfered corners and
+ * solder pads, tools as small chips, the hub as a CPU with a lit core.
  */
 import { Camera, FLOOR_HALF } from './camera';
 import { DX, DY, leftOf, opposite, rightOf, type Dir } from './dirs';
@@ -19,13 +19,12 @@ export interface ViewState {
   deleteMode: boolean;
   hover: [number, number] | null;
   previews: boolean;
-  glow: boolean;
   time: number; // seconds, for animation
   alpha: number; // 0..1 between sim ticks
   placeMode?: Record<string, number>; // mode of the next Subtractor / Divider to place
   ui?: number;                        // UI scale setting (1 / 1.25 / 1.5): board labels grow with it
   selected?: Building | null;         // the machine picked with a left click (R rotates it)
-  hl?: Highlight | null;              // what the current tip points at (pulsing glow)
+  hl?: Highlight | null;              // what the current tip points at (pulsing highlight)
   avoid?: { x: number; y: number; w: number; h: number } | null; // screen box to keep the nearest-well arrow out of (the open tip panel)
   wormPending?: { x: number; y: number; dir: Dir } | null; // v0.9: a wormhole entrance waiting for its exit
   wormReach?: [number, number][];                          // v0.9: squares where that exit may go (lit)
@@ -113,7 +112,7 @@ export function render(g: CanvasRenderingContext2D, cam: Camera, w: World, v: Vi
     let x = cx, y = cy;
     if (!Number.isNaN(t.px)) { x = t.px + (cx - t.px) * v.alpha; y = t.py + (cy - t.py) * v.alpha; }
     let [sx, sy] = cam.worldToScreen(x, y);
-    const spr = sprites.get(t.v, tilePx, v.glow, offZero && t.v === 0);
+    const spr = sprites.get(t.v, tilePx, offZero && t.v === 0);
     const size = spr.width / dpr * (tilePx / Math.pow(1.08, Math.round(Math.log(tilePx) / Math.log(1.08))));
     if (!t.m) {
       // raw glitch numbers are unstable: a slight flicker and, now and then, a sideways glitch jump. Tool-made ones are steady.
@@ -142,7 +141,7 @@ export function render(g: CanvasRenderingContext2D, cam: Camera, w: World, v: Vi
       // a white square behind the number: zoomed far out a glitch still reads as a (white) glitch, not a loose number
       g.save(); g.fillStyle = 'rgba(255,255,255,0.18)'; g.strokeStyle = GLITCH_WHITE; g.lineWidth = 1.5;
       g.beginPath(); g.roundRect(cx - minR * 1.35, cy - minR * 1.35, minR * 2.7, minR * 2.7, minR * 0.5); g.fill(); g.stroke(); g.restore();
-      drawTokenShape(g, w.wellValue(b), cx, cy, minR, v.glow, b.value === 0 && (offZero || !b.outs.length));
+      drawTokenShape(g, w.wellValue(b), cx, cy, minR, b.value === 0 && (offZero || !b.outs.length));
     }
   }
 
@@ -178,7 +177,7 @@ export function render(g: CanvasRenderingContext2D, cam: Camera, w: World, v: Vi
     g.save();
     g.strokeStyle = '#ff5c6c';
     g.lineWidth = Math.max(1.5, s * 0.04);
-    g.shadowColor = '#ff5c6c'; g.shadowBlur = 8;
+   
     const k = s * 0.12;
     g.beginPath(); g.moveTo(sx - k, sy - k); g.lineTo(sx + k, sy + k); g.moveTo(sx + k, sy - k); g.lineTo(sx - k, sy + k); g.stroke();
     g.restore();
@@ -286,7 +285,7 @@ function drawTraces(g: CanvasRenderingContext2D, cam: Camera, w: World, vis: Bui
   g.lineCap = 'round';
   g.lineJoin = 'round';
   for (const [col, p] of groups) {
-    // wide soft glow, copper body, bright core
+    // copper body, bright core
     g.strokeStyle = hexA(col, 0.09); g.lineWidth = s * 0.3; g.stroke(p);
     g.strokeStyle = hexA(col, 0.28); g.lineWidth = s * 0.13; g.stroke(p);
     g.strokeStyle = hexA(col, 0.95); g.lineWidth = Math.max(1, s * 0.04); g.stroke(p);
@@ -327,12 +326,12 @@ function drawTraces(g: CanvasRenderingContext2D, cam: Camera, w: World, vis: Bui
   if (bad.length) {
     const blink = 0.55 + 0.45 * Math.sin(w.tick / 6 + performance.now() / 160);
     g.strokeStyle = '#ff5c6c'; g.globalAlpha = blink; g.lineWidth = Math.max(1.5, s * 0.05);
-    g.shadowColor = '#ff5c6c'; g.shadowBlur = 6;
+   
     const k = Math.max(3, s * 0.1);
     g.beginPath();
     for (const [x, y] of bad) { const [sx, sy] = cam.worldToScreen(x, y); g.moveTo(sx - k, sy - k); g.lineTo(sx + k, sy + k); g.moveTo(sx + k, sy - k); g.lineTo(sx - k, sy + k); }
     g.stroke();
-    g.globalAlpha = 1; g.shadowBlur = 0;
+    g.globalAlpha = 1;
   }
   g.restore();
 }
@@ -383,13 +382,11 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
     g.lineTo(tx - DX[d] * k * 1.4 - lx * k, ty - DY[d] * k * 1.4 - ly * k);
     g.closePath(); g.fill();
   };
-  const body = (r = 0.1, glowA = 0.6) => {
+  const body = (r = 0.1, edgeA = 0.6) => {
     g.beginPath();
     g.roundRect(cx - half, cy - half, half * 2, half * 2, s * r);
     g.fillStyle = CHIP_FILL; g.fill();
-    if (v.glow) { g.shadowColor = col; g.shadowBlur = s * 0.12; }
-    g.strokeStyle = hexA(col, glowA); g.lineWidth = Math.max(1, s * 0.035); g.stroke();
-    g.shadowBlur = 0;
+    g.strokeStyle = hexA(col, edgeA); g.lineWidth = Math.max(1, s * 0.035); g.stroke();
   };
   const text = (t: string, x: number, y: number, size: number, color: string, weight = 700) => {
     g.font = `${weight} ${size}px ${FONT}`;
@@ -436,19 +433,17 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       g.roundRect(cx - half + jx, cy - half, half * 2, half * 2, s * 0.18);
       g.fillStyle = CHIP_FILL; g.fill();
       if (!hidden) { g.fillStyle = `rgba(255,255,255,${0.1 + 0.06 * f})`; g.fill(); }
-      if (v.glow && !hidden) { g.shadowColor = gcol; g.shadowBlur = s * 0.18 * (0.6 + 0.4 * f); }
       g.strokeStyle = hexA(gcol, hidden ? 0.5 : 0.75 + 0.25 * f); g.lineWidth = Math.max(1.5, s * (hidden ? 0.04 : 0.055));
       if (hidden) g.setLineDash([s * 0.08, s * 0.06]);
       g.stroke();
       g.setLineDash([]);
-      g.shadowBlur = 0;
       if (hidden) drawHiddenBadge(g, cx, cy - s * 0.03, s * 0.21);
       else {
         g.globalAlpha = ghost * (0.8 + 0.2 * f);
-        drawTokenShape(g, wv, cx + jx, cy - s * 0.03, s * 0.21, v.glow, off);
+        drawTokenShape(g, wv, cx + jx, cy - s * 0.03, s * 0.21, off);
         g.globalAlpha = ghost;
       }
-      if (s >= 34) text(hidden ? 'GLITCH ?' : `GLITCH ${b.outs.length}/${w.wellOutputs}`, cx, cy + s * 0.27, s * 0.075, hexA(gcol, 0.8));
+      if (s >= 34) text(hidden ? '?' : `${b.outs.length}/${w.wellOutputs} SIDES`, cx, cy + s * 0.27, s * 0.075, hexA(gcol, 0.8));
       const since = recent(b.flash);
       if (since < 0.25) { g.globalAlpha = ghost * (1 - since / 0.25); g.strokeStyle = gcol; g.lineWidth = s * 0.04; g.beginPath(); g.roundRect(cx - half, cy - half, half * 2, half * 2, s * 0.18); g.stroke(); g.globalAlpha = ghost; }
       for (const d of b.outs) arrowOut(d, vcol);
@@ -468,7 +463,7 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       text(sym, cx, cy + s * 0.02, s * 0.42, b.blocked ? '#ff5c6c' : col);
       // mode tag under the symbol: the working order (A−B / B−A, A‖B / B‖A) or the divider's rounding
       if (s >= 26 && ordered) {
-        const tag = b.type === 'subtractor' ? (mode ? 'B−A' : 'A−B') : b.type === 'combine' ? (mode ? 'B‖A' : 'A‖B') : (mode ? 'RND ↑' : 'RND ↓');
+        const tag = b.type === 'subtractor' ? (mode ? 'B−A' : 'A−B') : b.type === 'combine' ? (mode ? 'B‖A' : 'A‖B') : (mode ? '↑' : '↓');
         text(tag, cx, cy + s * 0.25, s * 0.085, hexA(mode ? '#ffad2e' : col, 0.9));
       }
       const pinLabel = (d: Dir, label: string, val: number | null, pc: string) => {
@@ -488,7 +483,7 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
         g.setLineDash([s * 0.06, s * 0.05]);
         g.beginPath(); g.roundRect(cx - half, cy - half, half * 2, half * 2, s * 0.08); g.stroke();
         g.setLineDash([]);
-        if (s >= 22) text('÷0', cx + DX[bk] * s * 0.62, cy + DY[bk] * s * 0.62, Math.max(9, s * 0.14), '#ff5c6c');
+        if (s >= 22) text('B=0', cx + DX[bk] * s * 0.62, cy + DY[bk] * s * 0.62, Math.max(9, s * 0.14), '#ff5c6c');
       } else if (b.a !== null && b.b !== null && b.out === null) {
         const k = Math.min(1, b.timer / w.craftTime);
         const bx = cx + DX[bk] * s * 0.28, by = cy + DY[bk] * s * 0.28;
@@ -505,9 +500,7 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       g.beginPath();
       g.roundRect(cx - s * 0.32, cy - s * 0.32, s * 0.64, s * 0.64, s * 0.2);
       g.fillStyle = CHIP_FILL; g.fill();
-      if (v.glow) { g.shadowColor = col; g.shadowBlur = s * 0.12; }
       g.strokeStyle = hexA(col, 0.8); g.lineWidth = Math.max(1, s * 0.035); g.stroke();
-      g.shadowBlur = 0;
       const mode = w.modeOf(b);
       const label = b.type === 'square' ? 'x²' : b.type === 'cube' ? 'x³' : b.type === 'negate' ? '−x' : b.type === 'root' ? '√' : b.type === 'mirror' ? '↔' : mode ? '−1' : '+1';
       text(label, cx, cy + s * 0.01, s * (b.type === 'root' || b.type === 'mirror' ? 0.34 : 0.27), col);
@@ -523,7 +516,6 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       g.beginPath();
       g.roundRect(cx - s * 0.32, cy - s * 0.32, s * 0.64, s * 0.64, s * 0.12);
       g.fillStyle = CHIP_FILL; g.fill();
-      if (v.glow) { g.shadowColor = col; g.shadowBlur = s * 0.14; }
       g.strokeStyle = hexA(col, 0.85); g.lineWidth = Math.max(1, s * 0.035); g.stroke();
       const k = s * 0.26;
       g.beginPath();
@@ -531,7 +523,6 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       g.lineTo(cx - k * 0.25, cy + k); g.lineTo(cx + k * 0.45, cy - k * 0.12); g.lineTo(cx + k * 0.02, cy - k * 0.12);
       g.closePath();
       g.fillStyle = col; g.fill();
-      g.shadowBlur = 0;
       if (s >= 30) text('×2', cx + s * 0.2, cy + s * 0.22, s * 0.1, hexA(col, 0.85));
       if (b.out !== null) text(fmt(b.out), cx + fx * s * 0.22, cy + fy * s * 0.22, s * 0.12, colorFor(b.out));
       arrowOut(f, col);
@@ -562,9 +553,7 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       const r = s * 0.3;
       g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2);
       g.fillStyle = 'rgba(20,0,34,0.92)'; g.fill();
-      if (v.glow) { g.shadowColor = col; g.shadowBlur = s * 0.18; }
       g.strokeStyle = hexA(col, linked || ghost < 1 ? 0.95 : 0.45); g.lineWidth = Math.max(1, s * 0.04); g.stroke();
-      g.shadowBlur = 0;
       // three spiral arms turning (entrance turns inward, exit outward)
       const spin = v.time * (entry ? 2.4 : -2.4);
       g.lineWidth = Math.max(1, s * 0.03);
@@ -628,7 +617,7 @@ export function equationParts(type: Building['type'], mode: number, a: number | 
   }
   const pv = full ? World.compute(type, mode, a!, b, three ? c : null, cap) : null;
   if (pv) parts.push([pv.clamped || type === 'combine' ? ' → ' : ' = ', pv.clamped ? '#ffad2e' : OP], [fmt(pv.r), colorFor(pv.r)]);
-  else if (full && type === 'divider') parts.push(['  ÷0 WAITS', '#ff5c6c']);
+  else if (full && type === 'divider') parts.push(['  B = 0', '#ff5c6c']);
   return { parts, full, pv };
 }
 
@@ -691,9 +680,9 @@ function drawPreview(g: CanvasRenderingContext2D, cam: Camera, w: World, b: Buil
 }
 
 // =================================================================== CPU hub
-const TIER_SHORT: Record<string, string> = {
-  multiplier: 'MULT', root: 'ROOT', mirror: 'MIRROR', splitter: 'SPLIT', wormhole: 'WORM', incdec: '±1',
-  subtractor: 'SUB', repeater: 'REPEAT', negate: 'NEG', divider: 'DIV', combine: 'COMBINE', square: 'x² x³',
+export const TIER_SHORT: Record<string, string> = {
+  multiplier: 'MULT', root: 'SUM', mirror: 'MIRROR', splitter: 'SPLIT', wormhole: 'WORM', incdec: '±1',
+  subtractor: 'SUB', repeater: 'REP', negate: 'NEG', divider: 'DIV', combine: 'COMB', square: 'x² x³',
 };
 export const STATE_COLOR = { live: '#00ff66', build: '#ffad2e', broken: '#ff5c6c', locked: '#2f4a3a' } as const;
 const CYAN = '#40f7ff';
@@ -725,9 +714,7 @@ function drawHub(g: CanvasRenderingContext2D, cam: Camera, w: World, h: Building
   for (const p of w.pins) {
     const st = w.levelState(p.index);
     const col = STATE_COLOR[st];
-    if (v.glow && st !== 'locked') { g.shadowColor = col; g.shadowBlur = s * 0.18; }
     pinRect(p.x + 0.5, p.y + 0.5, p.side, 0.32, col, st === 'build' ? blink : st === 'locked' ? 0.7 : 0.95);
-    g.shadowBlur = 0;
   }
   // ---- corner upgrade ports (L-shaped: they take numbers from both outward sides)
   const corners: [number, number, Dir, Dir][] = [[0, 0, 0, 3], [n - 1, 0, 0, 1], [n - 1, n - 1, 2, 1], [0, n - 1, 2, 3]];
@@ -738,9 +725,7 @@ function drawHub(g: CanvasRenderingContext2D, cam: Camera, w: World, h: Building
   // ---- package
   g.beginPath(); g.roundRect(x0 + inset, y0 + inset, size - inset * 2, size - inset * 2, s * 0.12);
   g.fillStyle = 'rgba(1,10,5,0.97)'; g.fill();
-  if (v.glow) { g.shadowColor = GREEN; g.shadowBlur = s * (0.25 + pulse * 0.4); }
   g.strokeStyle = hexA(GREEN, 0.8); g.lineWidth = Math.max(1.5, s * 0.045); g.stroke();
-  g.shadowBlur = 0;
   const d0 = s * 0.62;
   g.beginPath(); g.roundRect(x0 + d0, y0 + d0, size - d0 * 2, size - d0 * 2, s * 0.06);
   g.strokeStyle = hexA(GREEN, 0.25); g.lineWidth = 1; g.stroke();
@@ -760,7 +745,7 @@ function drawHub(g: CanvasRenderingContext2D, cam: Camera, w: World, h: Building
       g.font = `700 ${s * 0.16}px ${FONT}`; g.fillStyle = '#4f6b58'; g.fillText('?', tx, ty + s * 0.01);
     } else {
       const tr = Math.max(s * 0.2 * Math.min(ui, 1.25), minTok);
-      drawTokenShape(g, w.goals[p.index], tx, ty, tr, v.glow);
+      drawTokenShape(g, w.goals[p.index], tx, ty, tr );
       g.strokeStyle = STATE_COLOR[st]; g.lineWidth = Math.max(1.5, s * 0.035);
       g.globalAlpha = st === 'build' ? blink : 1;
       g.beginPath(); g.arc(tx, ty, tr * 1.45, 0, 7); g.stroke();
@@ -788,7 +773,7 @@ function drawHub(g: CanvasRenderingContext2D, cam: Camera, w: World, h: Building
     if (tier) {
       g.strokeStyle = CYAN;
       g.beginPath(); g.arc(cx, cy, s * 0.24, -Math.PI / 2, -Math.PI / 2 + (w.upCount[track] / tier.count) * Math.PI * 2); g.stroke();
-      if (tier.target !== undefined) drawTokenShape(g, tier.target, cx, cy, s * 0.15, v.glow);
+      if (tier.target !== undefined) drawTokenShape(g, tier.target, cx, cy, s * 0.15 );
       else { g.font = `700 ${s * 0.1}px ${FONT}`; g.fillStyle = CYAN; g.fillText(tierLabel(tier), cx, cy); }
     } else {
       g.font = `700 ${s * 0.12}px ${FONT}`; g.fillStyle = hexA(CYAN, maxed ? 0.9 : 0.3);
@@ -803,7 +788,7 @@ function drawHub(g: CanvasRenderingContext2D, cam: Camera, w: World, h: Building
     }
   });
 
-  // ---- glowing core: live streams ring + the level to build now
+  // ---- core: live streams ring + the level to build now
   const ccx = x0 + size / 2, ccy = y0 + size / 2;
   const R = s * (0.42 + 0.08 * n);
   const cur = w.current;
@@ -825,22 +810,18 @@ function drawHub(g: CanvasRenderingContext2D, cam: Camera, w: World, h: Building
   // stage hold: an outer arc filling while every stream is live
   if (w.holdTicks > 0 && !w.stageComplete) {
     g.strokeStyle = GREEN; g.lineWidth = Math.max(1.5, s * 0.04);
-    if (v.glow) { g.shadowColor = GREEN; g.shadowBlur = s * 0.2; }
     g.beginPath(); g.arc(ccx, ccy, R * 1.22, -Math.PI / 2, -Math.PI / 2 + Math.min(1, w.holdTicks / (STAGE_HOLD * TICK_HZ)) * Math.PI * 2); g.stroke();
-    g.shadowBlur = 0;
   }
   g.textAlign = 'center'; g.textBaseline = 'middle';
   if (cur >= 0 && !w.allDone) {
-    drawTokenShape(g, w.goals[cur], ccx, ccy - s * 0.05, Math.max(s * 0.3, 12 * ui), v.glow);
+    drawTokenShape(g, w.goals[cur], ccx, ccy - s * 0.05, Math.max(s * 0.3, 12 * ui) );
     g.font = `700 ${Math.max(MIN_LABEL * ui, s * 0.12 * ui)}px ${FONT}`;
     g.fillStyle = hexA(STATE_COLOR[w.levelState(cur)], 0.95);
     g.fillText(w.levelState(cur) === 'broken' ? `FIX L${cur + 1}` : `L${cur + 1}`, ccx, ccy + R * 0.62);
   } else {
     g.font = `700 ${s * 0.3}px ${FONT}`;
     g.fillStyle = GREEN;
-    if (v.glow) { g.shadowColor = GREEN; g.shadowBlur = s * 0.3; }
-    g.fillText(w.allDone ? 'OK' : `${N}/${N}`, ccx, ccy);
-    g.shadowBlur = 0;
+    g.fillText(w.allDone ? 'DONE' : `${N}/${N}`, ccx, ccy);
   }
   g.restore();
 }
@@ -943,7 +924,7 @@ function drawHighlights(g: CanvasRenderingContext2D, cam: Camera, w: World, v: V
     const [sx, sy] = cam.worldToScreen(x, y);
     g.beginPath(); g.arc(sx, sy, r * (1 + ph * 0.25), 0, 7);
     g.strokeStyle = col; g.globalAlpha = 0.4 + ph * 0.6; g.lineWidth = Math.max(2, s * 0.06);
-    g.shadowColor = col; g.shadowBlur = 14; g.stroke();
+    g.stroke();
   };
   g.save();
   for (const i of hl.pins) {
@@ -954,7 +935,8 @@ function drawHighlights(g: CanvasRenderingContext2D, cam: Camera, w: World, v: V
     const h = w.hub, n = h.size;
     for (const [lx, ly] of [[0, 0], [n - 1, 0], [n - 1, n - 1], [0, n - 1]]) ring(h.x + lx + 0.5, h.y + ly + 0.5, Math.max(s * 0.5, 14), '#40f7ff');
   }
-  if (hl.wells) {
+  // "Connect 0" only while the CPU is still off (hl.wells is only set for that step).
+  if (hl.wells && !w.cornersOn) {
     const wells = [...w.buildings].filter((b) => b.type === 'well' && !w.glitchHidden(b));
     for (const b of wells) ring(b.x + 0.5, b.y + 0.5, Math.max(s * 0.55, 14), '#00ff66');
     // nearest well to the CPU off screen: an arrow just outside the CPU pointing to it (never hidden under the tip panel)
@@ -978,11 +960,11 @@ function drawHighlights(g: CanvasRenderingContext2D, cam: Camera, w: World, v: V
         const u = v.ui ?? 1;
         g.globalAlpha = 0.6 + ph * 0.4;
         g.translate(ax + Math.cos(ang) * ph * 8, ay + Math.sin(ang) * ph * 8); g.rotate(ang);
-        g.fillStyle = '#00ff66'; g.shadowColor = '#00ff66'; g.shadowBlur = 12;
+        g.fillStyle = '#00ff66';
         g.beginPath(); g.moveTo(18 * u, 0); g.lineTo(-10 * u, -12 * u); g.lineTo(-4 * u, 0); g.lineTo(-10 * u, 12 * u); g.closePath(); g.fill();
         g.rotate(-ang);
         g.font = `700 ${12 * u}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText('NEAREST GLITCH', -Math.cos(ang) * 30 * u, -Math.sin(ang) * 22 * u + (Math.abs(Math.sin(ang)) < 0.5 ? -18 * u : 0));
+        g.fillText('Connect 0', -Math.cos(ang) * 30 * u, -Math.sin(ang) * 22 * u + (Math.abs(Math.sin(ang)) < 0.5 ? -18 * u : 0));
       }
     }
   }

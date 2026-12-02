@@ -1,6 +1,6 @@
 # Putting Numberz online with GitHub + Railway (Windows guide)
 
-Written Nov 27, 2026 (upload step updated Dec 1, 2026 for 0.9; "Site didn't change?" section added) from Railway's and GitHub's current docs. Nothing here has been done for you yet:
+Written Nov 27, 2026 (upload step updated Dec 1, 2026 for 1.0; "Site didn't change?" section added) from Railway's and GitHub's current docs. Nothing here has been done for you yet:
 no account, repo or deploy was created. Each step below is something **you** click.
 
 ## What you're setting up (in plain words)
@@ -40,7 +40,7 @@ The project is already Railway-ready:
 5. Drag the selection onto the GitHub page (folders keep their structure). GitHub allows up to 100 files per
    upload and 25 MB per file through the browser; this project is about 50 files, all small.
    Wait until GitHub has listed every file (folders included) before committing.
-6. Type a message such as `Numberz 0.9` and click **Commit changes**.
+6. Type a message such as `Numberz 1.0` and click **Commit changes**.
 7. Check: the repo's main page should show `package.json` at the top level (not inside an `app` folder), **and the
    folders `public`, `scripts`, `src` and `tests`**. If a folder is missing, use **Add file → Upload files** and drag
    that folder in (Railway rebuilds by itself after the commit).
@@ -68,9 +68,9 @@ Railway rebuilds on its own after each commit to the connected branch.
 Work down this list; the first two fix it most of the time.
 
 1. **Hard refresh.** Your browser may be showing the old copy it saved. Press **Ctrl+F5** (or **Ctrl+Shift+R**) on
-   the game page, or open it in a private / incognito window. The title screen should say **MATH FACTORY // BUILD 0.9**.
+   the game page, or open it in a private / incognito window. The title screen should say **Math Matrix // BUILD 1.0**.
 2. **Check the version on GitHub.** Open your repo on github.com and click `package.json`. Near the top it should say
-   `"version": "0.9.0"`. If it still says `0.8.0`, the new files never reached GitHub: upload again (Add file → Upload
+   `"version": "1.0.0"`. If it still says `0.9.0`, the new files never reached GitHub: upload again (Add file → Upload
    files), wait until every file is listed, then **Commit changes**. Also check the date next to `src` changed.
 3. **Files at the top level, not in a subfolder.** The repo's main page must show `package.json`, `index.html` and
    the folders `public`, `scripts`, `src`, `tests` straight away. If you see an `app` (or `numberz-dev`) folder instead,
@@ -78,7 +78,7 @@ Work down this list; the first two fix it most of the time.
    **contents** of the `app` folder (not the folder itself) so they replace the top-level files, or set Railway's
    **Root Directory** to that folder (Service → Settings). Don't leave two copies around.
 4. **Railway's Deployments tab.** Railway → your project → the service → **Deployments**. The newest deployment should
-   be from your latest commit (its message, e.g. `Numberz 0.9`, is shown) and be green / **Active**.
+   be from your latest commit (its message, e.g. `Numberz 1.0`, is shown) and be green / **Active**.
    - No new deployment at all: check Service → Settings → **Source** is connected to the right repo and branch
      (usually `main`); then press **Deploy** / **Redeploy** on the latest commit.
    - A red **Failed** one: open it → **Build Logs** and look for the first error (often a missing `src` folder).

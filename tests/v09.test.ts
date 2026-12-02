@@ -177,7 +177,7 @@ describe('placing a wormhole with the mouse / keys', () => {
     for (let k = 1; k <= 4; k++) put(w, 'adder', 20 + k, 20, 0);
     press('7'); input.rot = 1; // facing east, into the four Adders
     click(20, 20);
-    expect(w.get(20, 20)).toBeUndefined(); expect(denied.at(-1)).toMatch(/NO ROOM/);
+    expect(w.get(20, 20)).toBeUndefined(); expect(denied.at(-1)).toMatch(/NO EMPTY SQUARE 1–4 AHEAD/);
     press('Escape');
     put(w, 'wormhole', 30, 30, 3); w.placeWormExit(27, 30, 3);
     input.hover = [27, 30]; press('q');
@@ -194,7 +194,7 @@ describe('saves: 0.9 writes v8; 0.8 (v7) saves load, Mergers and Routers become 
     const { w } = rig('well7', false);
     run(w, 3);
     const data = JSON.parse(JSON.stringify(serialize(w, new Camera())));
-    expect(data.version).toBe(8);
+    expect(data.version).toBe(9); // v1.0 writes v9
     const w2 = deserialize(data, new Camera());
     expect(w2.get(12, 10)?.type).toBe('wormin');
     expect(w2.wormExitOf(w2.get(12, 10)!)?.x).toBe(15);
