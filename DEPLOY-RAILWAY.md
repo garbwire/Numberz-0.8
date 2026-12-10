@@ -70,9 +70,9 @@ Railway rebuilds on its own after each commit to the connected branch.
 Work down this list; the first two fix it most of the time.
 
 1. **Hard refresh.** Your browser may be showing the old copy it saved. Press **Ctrl+F5** (or **Ctrl+Shift+R**) on
-   the game page, or open it in a private / incognito window. The title screen should say **Math Matrix // BUILD 1.1**.
+   the game page, or open it in a private / incognito window. The title screen should say **Math Matrix // BUILD 1.1.1**.
 2. **Check the version on GitHub.** Open your repo on github.com and click `package.json`. Near the top it should say
-   `"version": "1.1.0"`. If it still says `1.0.0`, the new files never reached GitHub: upload again (Add file → Upload
+   `"version": "1.1.1"`. If it still says `1.1.0`, the new files never reached GitHub: upload again (Add file → Upload
    files), wait until every file is listed, then **Commit changes**. Also check the date next to `src` changed.
 3. **Files at the top level, not in a subfolder.** The repo's main page must show `package.json`, `index.html` and
    the folders `public`, `scripts`, `src`, `tests` straight away. If you see an `app` (or `numberz-dev`) folder instead,
