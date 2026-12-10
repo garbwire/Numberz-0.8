@@ -1,5 +1,5 @@
 {
-  "_doc": "Corner unlock ladders (v0.5, approved by Chris Nov 27 2026; v0.9: the Wormhole replaces Merger + Router at top-right tier 2). Tiers go in order per corner and carry over between stages. Only numbers MADE by a tool count. Typed targets: even, odd. The corners switch on when Stage 1 Level 1 (the raw 0) first flows; that also unlocks the Adder (2 or 3 inputs built in).",
+  "_doc": "Corner unlock ladders (v0.5, approved Nov 27 2026; v0.9: the Wormhole replaces Merger + Router at top-right tier 2; v1.1: Factorial replaces Divide at bottom-left tier 1, Exponent replaces Square + Cube at bottom-left tier 3). Tiers go in order per corner and carry over between stages. Only numbers MADE by a tool count. Typed targets: even, odd. The corners switch on when Stage 1 Level 1 (the raw 0) first flows; that also unlocks the Adder (2 or 3 inputs built in).",
   "tracks": [
     {
       "id": "tl",
@@ -103,9 +103,9 @@
           "target": 25,
           "count": 5,
           "unlocks": [
-            "divider"
+            "factorial"
           ],
-          "reward": "Divide (A ÷ B)"
+          "reward": "Factorial (4 → 24)"
         },
         {
           "target": 81,
@@ -119,10 +119,9 @@
           "target": 97,
           "count": 15,
           "unlocks": [
-            "square",
-            "cube"
+            "exponent"
           ],
-          "reward": "Square + Cube"
+          "reward": "Exponent (5, 2 → 25)"
         }
       ]
     }

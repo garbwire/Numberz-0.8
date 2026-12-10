@@ -7,13 +7,13 @@ import { fresh, line, put, run } from './helpers';
  * Stage 1 CPU is 3×3 on squares -1..1. Goal pins (one per side): L1 top (0,-1), L2 right (1,0),
  * L3 bottom (0,1), L4 left (-1,0). Corners unlock tools.
  * L1 takes the RAW 0 (the only raw number the CPU ever takes). L2–L4 need tool-made numbers, so these
- * feeds put a Square converter right after the well: 2 → 4, 3 → 9, 4 → 16.
+ * feeds put a +1 converter right after the well: 3 → 4, 8 → 9, 15 → 16 (a Square until 1.1).
  */
 const feed = {
   L1: (w: World, v = 0) => { put(w, `well${v}`, 0, -7, 0); line(w, 0, -6, 2, 5); },                                   // down into the top pin
-  L2: (w: World, v = 2) => { put(w, `well${v}`, 7, 0, 0); put(w, 'square', 6, 0, 3); line(w, 5, 0, 3, 4); },          // left into the right pin
-  L3: (w: World, v = 3) => { put(w, `well${v}`, 0, 7, 0); put(w, 'square', 0, 6, 0); line(w, 0, 5, 0, 4); },          // up into the bottom pin
-  L4: (w: World, v = 4) => { put(w, `well${v}`, -7, 0, 0); put(w, 'square', -6, 0, 1); line(w, -5, 0, 1, 4); },       // right into the left pin
+  L2: (w: World, v = 3) => { put(w, `well${v}`, 7, 0, 0); put(w, 'incdec', 6, 0, 3); line(w, 5, 0, 3, 4); },          // left into the right pin
+  L3: (w: World, v = 8) => { put(w, `well${v}`, 0, 7, 0); put(w, 'incdec', 0, 6, 0); line(w, 0, 5, 0, 4); },          // up into the bottom pin
+  L4: (w: World, v = 15) => { put(w, `well${v}`, -7, 0, 0); put(w, 'incdec', -6, 0, 1); line(w, -5, 0, 1, 4); },       // right into the left pin
 };
 function board(goals = [0, 4, 9, 16]) {
   const w = fresh();
@@ -222,7 +222,7 @@ describe('corner unlock ladders', () => {
       [['even', 5, 'multiplier'], ['odd', 10, 'root'], [37, 15, 'mirror']],
       [[9, 5, 'splitter'], [27, 10, 'wormhole'], [73, 15, 'incdec']],
       [[16, 5, 'subtractor'], [64, 10, 'repeater'], [-47, 15, 'negate']],
-      [[25, 5, 'divider'], [81, 10, 'combine'], [97, 15, 'square+cube']],
+      [[25, 5, 'factorial'], [81, 10, 'combine'], [97, 15, 'exponent']],
     ]);
   });
 
@@ -263,10 +263,10 @@ describe('corner unlock ladders', () => {
     expect(w.isUnlocked('mirror')).toBe(false);
     expect(feedN(w, TL, 37, 15)).toBe(15);
     expect(w.isUnlocked('mirror')).toBe(true);
-    expect(w.isUnlocked('square')).toBe(false); // Square moved to BL tier 3 in 0.5
+    expect(w.isUnlocked('exponent')).toBe(false); // BL tier 3 (Square + Cube until 1.1)
   });
 
-  it('TR: 9 → Splitter, 27 → Wormhole, 73 → +1/−1; BL: 25 → Divider, 81 → Combine, 97 → Square AND Cube', () => {
+  it('TR: 9 → Splitter, 27 → Wormhole, 73 → +1/−1; BL: 25 → Factorial, 81 → Combine, 97 → Exponent (1.1)', () => {
     const w = board();
     w.cornersOn = true; w.refreshUnlocks();
     feedN(w, TR, 9, 5); expect(w.isUnlocked('splitter')).toBe(true);
@@ -274,10 +274,10 @@ describe('corner unlock ladders', () => {
     feedN(w, TR, 27, 10); expect(w.isUnlocked('wormhole')).toBe(true);
     expect(w.isUnlocked('incdec')).toBe(false);
     feedN(w, TR, 73, 15); expect(w.isUnlocked('incdec')).toBe(true);
-    feedN(w, BL, 25, 5); expect(w.isUnlocked('divider')).toBe(true);
+    feedN(w, BL, 25, 5); expect(w.isUnlocked('factorial')).toBe(true);
     feedN(w, BL, 81, 10); expect(w.isUnlocked('combine')).toBe(true);
-    expect(w.isUnlocked('square') || w.isUnlocked('cube')).toBe(false);
-    feedN(w, BL, 97, 15); expect(w.isUnlocked('square') && w.isUnlocked('cube')).toBe(true);
+    expect(w.isUnlocked('exponent')).toBe(false);
+    feedN(w, BL, 97, 15); expect(w.isUnlocked('exponent')).toBe(true);
   });
 
   it('before any corner only the Trace and the Adder are open', () => {

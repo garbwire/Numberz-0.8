@@ -23,7 +23,7 @@ describe('save format v5 (0.6; still reads v4 from 0.5 and v3 from 0.4)', () => 
     const cam = new Camera();
     cam.x = 3; cam.y = -2; cam.scale = 40;
     const data = JSON.parse(JSON.stringify(serialize(w, cam)));
-    expect(data.version).toBe(9); // v1.0 writes v9
+    expect(data.version).toBe(10); // v1.1 writes v10
     expect(data.seed).toBe(4242);
     const cam2 = new Camera();
     const w2 = deserialize(data, cam2);
@@ -60,13 +60,13 @@ describe('save format v5 (0.6; still reads v4 from 0.5 and v3 from 0.4)', () => 
 
   it('round-trips a sandbox (its config, board and handicaps)', () => {
     const w = new World(31);
-    w.setupSandbox({ ...DEFAULT_SANDBOX, hub: 7, wells: 30, disabled: ['cube'], negatives: true });
+    w.setupSandbox({ ...DEFAULT_SANDBOX, hub: 7, wells: 30, disabled: ['exponent'], negatives: true });
     const w2 = deserialize(JSON.parse(JSON.stringify(serialize(w, new Camera()))));
     expect(w2.mode).toBe('sandbox');
     expect(w2.sandbox).toEqual(w.sandbox);
     expect(w2.goals).toEqual(w.goals);
     expect(w2.hub.size).toBe(7);
-    expect(w2.isUnlocked('cube')).toBe(false);
+    expect(w2.isUnlocked('exponent')).toBe(false);
     expect(w2.wellOutputs).toBe(4);
   });
 
@@ -90,16 +90,18 @@ describe('save format v5 (0.6; still reads v4 from 0.5 and v3 from 0.4)', () => 
       camera: { x: 0, y: 0, scale: 56 }, wells: [],
       buildings: [{ t: 'subtractor', x: 40, y: 40, d: 1, m: 0 }, { t: 'divider', x: 42, y: 40, d: 1, m: 2 }, { t: 'divider', x: 44, y: 40, d: 1, m: 1 }] });
     expect(w.get(40, 40)!.mode).toBe(0);
-    expect(w.get(42, 40)!.mode).toBe(1);
-    expect(w.get(44, 40)!.mode).toBe(0);
+    // 1.1: Dividers no longer exist; old ones become plain streams facing the same way
+    expect(w.get(42, 40)!.type).toBe('belt');
+    expect(w.get(44, 40)!.type).toBe('belt');
+    expect(w.get(42, 40)!.dir).toBe(1);
     expect(w.upTier).toEqual([1, 2, 1, 0]);
     expect(w.isUnlocked('multiplier')).toBe(true);
     expect(w.isUnlocked('wormhole')).toBe(true); // TR tier 2 (was Merger + Router)
     expect(w.isUnlocked('subtractor')).toBe(true);
-    expect(w.isUnlocked('divider')).toBe(false);
+    expect(w.isUnlocked('factorial')).toBe(false); // BL tier 1 (was Divide) not reached
     const sb = deserialize({ version: 3, mode: 'sandbox', seed: 7, stage: 1, reached: 0, camera: { x: 0, y: 0, scale: 56 }, wells: [], buildings: [],
       sandbox: { ...DEFAULT_SANDBOX, disabled: ['adder3', 'subneg', 'cube'] } });
-    expect(sb.sandbox!.disabled).toEqual(['cube']);
+    expect(sb.sandbox!.disabled).toEqual([]); // 1.1: Cube no longer exists, so its handicap is dropped too
   });
 
   it('a Repeater keeps its numbers, copies left and made-flags', () => {

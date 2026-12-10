@@ -1,5 +1,5 @@
 /**
- * Glitch draw-out (v0.7, Chris's idea): when a board starts (a new sandbox, story stages 2 and 3, and Stage 1 once the
+ * Glitch draw-out (v0.7 idea): when a board starts (a new sandbox, story stages 2 and 3, and Stage 1 once the
  * CPU switches on) every glitch draws its own number as a big digit made of a trace full of that number, before the
  * player's eyes. The traces are ordinary traces: they can be deleted (Shift + right-click takes a whole digit) or
  * continued from their open end.
@@ -9,7 +9,7 @@
  * shape is used: 3 has a short double middle bar. Glitch values are single digits in every board today; a longer or
  * negative value would draw its last digit.
  *
- * v0.8 (Chris's sketches): the 4 and the 7 grow UP out of the glitch below them, with real slants (stair-step traces).
+ * v0.8 (from the approved sketches): the 4 and the 7 grow UP out of the glitch below them, with real slants (stair-step traces).
  *  4: straight up the right side from the glitch to the top, a slant down-left, then the crossbar back right to the
  *     upright (it stops beside it: a trace can't cross itself).
  *  7: a slant up-right from the glitch at its bottom-left, then the flat top bar going left.

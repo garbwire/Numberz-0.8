@@ -306,3 +306,20 @@ button.btn.off { opacity: .4; }
 .card.result .ok { color: #5dffa0; } .card.result .miss { color: #ff9f5a; }
 .card.result .nb { color: #ffd84a; font-size: 9px; }
 .card.result .rfoot { font-size: 9px; letter-spacing: 1px; margin-top: 6px; }
+
+/* ---------- v1.1 ---------- */
+/* the two button rows (Pause/Undo/Clear, Settings/Help/Controls) span exactly the width of the goals and corners
+   panels below them, three equal buttons per row, at every screen width */
+.btnrow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.btnrow button.btn { min-width: 0; padding: 7px 2px; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px) { .btnrow button.btn { font-size: 10.5px; letter-spacing: 0; } }
+/* calculator tool buttons */
+.calc .ctools { margin-bottom: 6px; }
+.calc .ck.ct { text-transform: none; font-size: 12px; letter-spacing: .5px; color: var(--cyan); border-color: rgba(64,247,255,.45); padding: 8px 0; }
+/* privacy link: title screen footer and Settings */
+.splash a.privlink { position: absolute; right: 18px; bottom: 14px; z-index: 2; font-size: 11px; letter-spacing: 2px; color: var(--green-dim); text-decoration: none; border-bottom: 1px dotted var(--green-dim); pointer-events: auto; }
+.splash a.privlink:hover { color: var(--green); }
+.settings a.btn.privlink { text-decoration: none; display: inline-block; font-family: var(--mono); font-size: 12px; letter-spacing: 1px; color: var(--green);
+  background: rgba(0, 0, 0, 0.6); border: 1px solid var(--green-dim); border-radius: 8px; padding: 7px 12px; }
+.settings a.btn.privlink:hover { background: rgba(0, 40, 18, 0.7); }
+.help .konami { margin-top: 10px; color: var(--cyan); opacity: .85; }

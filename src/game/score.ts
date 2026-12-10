@@ -32,7 +32,7 @@ function inputSides(w: World, b: Building): Dir[] {
     case 'belt': return [b.inDir];
     case 'wormout': return []; // fed through its entrance (see chainOf)
     case 'adder': return w.adderSlots(b);
-    case 'multiplier': case 'subtractor': case 'divider': case 'combine': return [leftOf(b.dir), rightOf(b.dir)];
+    case 'multiplier': case 'subtractor': case 'combine': case 'exponent': return [leftOf(b.dir), rightOf(b.dir)];
     case 'hub': case 'well': case 'sink': return [];
     default: return [opposite(b.dir)]; // splitter, wormhole entrance, converters, repeater
   }
@@ -109,7 +109,7 @@ export function scoreLevel(w: World, i: number): LevelScore {
 
 /** Where a level's personal best is kept. */
 export function bestKey(w: World, i: number): string {
-  if (w.mode === 'sandbox' && w.sandbox) return `sb:${w.seed}:${w.sandbox.hub}:${w.sandbox.big ? 1 : 0}:${w.sandbox.negatives ? 1 : 0}:${w.sandbox.wells}:${i + 1}`;
+  if (w.mode === 'sandbox' && w.sandbox) return `sb:${w.seed}:${w.sandbox.hub}:${w.sandbox.extreme ? 2 : w.sandbox.big ? 1 : 0}:${w.sandbox.negatives ? 1 : 0}:${w.sandbox.wells}:${i + 1}`;
   return `story:${w.stage}:${i + 1}`;
 }
 

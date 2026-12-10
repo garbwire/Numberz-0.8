@@ -211,7 +211,7 @@ describe('hotkeys: Ctrl+Z / Ctrl+Y, Q copies exactly', () => {
   });
   it('R and T on a machine are undoable', () => {
     const { w, input, press } = rig();
-    const b = w.place('divider', 30, 30, 1, undefined, true)!;
+    const b = w.place('exponent', 30, 30, 1, undefined, true)!;
     input.hover = [30, 30];
     press('r'); expect(b.dir).toBe(2);
     press('t'); expect(w.modeOf(b)).toBe(1);
@@ -314,7 +314,7 @@ describe('saves: 0.8 scoring fields round-trip (v8 since 0.9), 0.7 saves carry o
     run(w, 2);
     w.scored[0] = true;
     const d = JSON.parse(JSON.stringify(serialize(w, new Camera())));
-    expect(d.version).toBe(9); // v1.0 writes v9
+    expect(d.version).toBe(10); // v1.1 writes v10
     const w1 = deserialize(d);
     expect(w1.scored[0]).toBe(true);
     expect([...w1.buildings].filter((b) => b.auto).length).toBe([...w.buildings].filter((b) => b.auto).length);

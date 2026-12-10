@@ -52,38 +52,42 @@ describe('tool math', () => {
     expect(r('subtractor', 0, -60, 70)).toBe(-99); // −130 stops at −99
     expect(r('subtractor', 1, -60, 70)).toBe(99);
   });
-  it('divider: round down (mode 0) or round up (mode 1); ÷ 0 never works (null = holds)', () => {
-    expect(r('divider', 0, 8, 2)).toBe(4);
-    expect(r('divider', 1, 8, 2)).toBe(4); // clean answers are the same either way
-    expect(r('divider', 0, 7, 2)).toBe(3);
-    expect(r('divider', 1, 7, 2)).toBe(4);
-    expect(r('divider', 0, -7, 2)).toBe(-4); // down = toward minus infinity
-    expect(r('divider', 1, -7, 2)).toBe(-3);
-    expect(r('divider', 0, -8, 2)).toBe(-4);
-    expect(r('divider', 0, 0, 5)).toBe(0);
-    expect(World.compute('divider', 0, 7, 0)).toBeNull();
-    expect(World.compute('divider', 1, 7, 0)).toBeNull();
+  it('exponent (1.1): A^B; mode 1 (T) swaps to B^A; a negative power gives null (it waits); stops at the cap', () => {
+    expect(r('exponent', 0, 5, 2)).toBe(25);
+    expect(r('exponent', 1, 5, 2)).toBe(32); // T: 2^5
+    expect(r('exponent', 0, 2, 0)).toBe(1);
+    expect(r('exponent', 0, 0, 0)).toBe(1);
+    expect(r('exponent', 0, 0, 3)).toBe(0);
+    expect(r('exponent', 0, -2, 3)).toBe(-8);
+    expect(r('exponent', 0, -3, 2)).toBe(9);
+    expect(r('exponent', 0, 9, 9)).toBe(99); // 387420489 stops at 99
+    expect(r('exponent', 0, -9, 9)).toBe(-99);
+    expect(World.compute('exponent', 0, 9, 9, null, 9999)!.r).toBe(9999);
+    expect(World.compute('exponent', 0, 99, 99)!.clamped).toBe(true); // far past every cap, still a clean MAX
+    expect(World.compute('exponent', 0, 5, -1)).toBeNull();
+    expect(World.compute('exponent', 1, -1, 5)).toBeNull(); // swapped: 5^−1
+    expect(Object.is(r('exponent', 0, 0, 1), -0)).toBe(false);
   });
-  it('converters: square, cube, negate (capped at ±99)', () => {
-    expect(r('square', 0, 7)).toBe(49);
-    expect(r('square', 0, 11)).toBe(99);
-    expect(r('square', 0, -6)).toBe(36);
-    expect(r('cube', 0, 3)).toBe(27);
-    expect(r('cube', 0, 5)).toBe(99);
-    expect(r('cube', 0, -5)).toBe(-99);
-    expect(r('cube', 0, -3)).toBe(-27);
+  it('converters: factorial (1.1), negate (capped at ±99)', () => {
+    expect(r('factorial', 0, 0)).toBe(1);
+    expect(r('factorial', 0, 1)).toBe(1);
+    expect(r('factorial', 0, 4)).toBe(24);
+    expect(r('factorial', 0, 5)).toBe(99); // 120 stops at 99
+    expect(World.compute('factorial', 0, 7, null, null, 9999)!.r).toBe(5040);
+    expect(World.compute('factorial', 0, 99, null)!.clamped).toBe(true);
+    expect(World.compute('factorial', 0, -3, null)).toBeNull(); // waits
     expect(r('negate', 0, 7)).toBe(-7);
     expect(r('negate', 0, -47)).toBe(47);
     expect(r('negate', 0, 0)).toBe(0);
     expect(Object.is(r('negate', 0, 0), -0)).toBe(false);
   });
-  it('toolbar (0.9 order): number-key tools 1–0, then letter tools N B V C X; unique keys, none on WASD/R/T/G/H/F/Q/P/K', () => {
-    expect(TOOL_ORDER).toEqual(['belt', 'adder', 'multiplier', 'subtractor', 'divider', 'splitter', 'wormhole', 'combine', 'repeater', 'mirror',
-      'negate', 'incdec', 'root', 'cube', 'square']);
+  it('toolbar (1.1 order): number-key tools 1–0, then letter tools M N B V; unique keys, none on WASD/R/T/G/H/F/Q/P/K', () => {
+    expect(TOOL_ORDER).toEqual(['belt', 'adder', 'multiplier', 'subtractor', 'splitter', 'factorial', 'wormhole', 'combine', 'repeater', 'mirror',
+      'exponent', 'negate', 'incdec', 'root']);
     const keys = TOOL_ORDER.map((t) => TOOL_INFO[t].key.toUpperCase());
-    expect(keys.join(' ')).toBe('1 2 3 4 5 6 7 8 9 0 N B V C X');
+    expect(keys.join(' ')).toBe('1 2 3 4 5 6 7 8 9 0 M N B V');
     expect(new Set(keys).size).toBe(TOOL_ORDER.length);
-    for (const k of 'WASDRTGHFQPKM') expect(keys).not.toContain(k);
+    for (const k of 'WASDRTGHFQPK') expect(keys).not.toContain(k);
     expect(TOOL_INFO.adder.label).toBe('ADD');
     expect(TOOL_INFO.root.label).toBe('SUM');
     const w = fresh();
@@ -108,18 +112,16 @@ describe('tools on the floor', () => {
     expect(m.mode).toBe(0);
   });
 
-  it('divider on the floor: 8 ÷ 2 = 4; 7 ÷ 2 rounds down to 3, T rounds up to 4; ÷ 0 holds with blocked set', () => {
-    const a = rig('divider', 8, 2);
-    expect(new Set(seen(a.w, a.sink, 10))).toEqual(new Set([4]));
-    const { w, m, sink } = rig('divider', 7, 2);
-    expect(new Set(seen(w, sink, 8))).toEqual(new Set([3]));
+  it('exponent on the floor (1.1): 5 (A) and 2 (B) give 25; T swaps to 2^5 = 32; a negative power waits with blocked set', () => {
+    const { w, m, sink } = rig('exponent', 5, 2);
+    expect(new Set(seen(w, sink, 10))).toEqual(new Set([25]));
     expect(w.toggleMode(m)).toBe(true);
     seen(w, sink, 3);
-    expect(new Set(seen(w, sink, 8))).toEqual(new Set([4]));
-    const z = rig('divider', 7, 0);
+    expect(new Set(seen(w, sink, 10))).toEqual(new Set([32]));
+    const z = rig('exponent', 3, -2);
     expect(seen(z.w, z.sink, 6)).toEqual([]);
     expect(z.m.blocked).toBe(true);
-    expect(z.m.a).toBe(7); expect(z.m.b).toBe(0);
+    expect(z.m.a).toBe(3); expect(z.m.b).toBe(-2);
   });
 
   it('adder takes 2 or 3 numbers with no upgrade: 4 + 5 + 6 = 15 with the back fed, 4 + 5 = 9 without', () => {
@@ -132,9 +134,10 @@ describe('tools on the floor', () => {
     expect(new Set(seen(two.w, two.sink, 8))).toEqual(new Set([9]));
   });
 
-  it('converters: square 7 → 49, cube 3 → 27, negate 7 → −7, and two negates give 7 back', () => {
-    const sq = conv('square', 7); expect(new Set(seen(sq.w, sq.sink, 8))).toEqual(new Set([49]));
-    const cu = conv('cube', 3); expect(new Set(seen(cu.w, cu.sink, 8))).toEqual(new Set([27]));
+  it('converters: factorial 4 → 24 and 0 → 1, a negative waits; negate 7 → −7, and two negates give 7 back', () => {
+    const fa = conv('factorial', 4); expect(new Set(seen(fa.w, fa.sink, 8))).toEqual(new Set([24]));
+    const f0 = conv('factorial', 0); expect(new Set(seen(f0.w, f0.sink, 8))).toEqual(new Set([1]));
+    const fn = conv('factorial', -3); expect(seen(fn.w, fn.sink, 6)).toEqual([]); expect(fn.m.blocked).toBe(true);
     const ng = conv('negate', 7); expect(new Set(seen(ng.w, ng.sink, 8))).toEqual(new Set([-7]));
     const w = fresh(); w.unlockAll();
     put(w, 'well7', 20, 23, 0); put(w, 'negate', 20, 22, 0); put(w, 'negate', 20, 21, 0);

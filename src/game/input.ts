@@ -11,8 +11,9 @@
  *  Ctrl+Z / Ctrl+Y           undo / redo the last edit (v0.8, see undo.ts)
  *  Q                        copy the hovered tool exactly: type, facing, T mode (v0.8)
  *  Wormhole (v0.9)          click the entrance square, then a lit square 1–4 ahead for the exit (Esc / right-click cancels)
+ *  ↑↑↓↓←→←→ A B (v1.1)      the Konami code opens the hidden calculator (each key still does its normal job on the way)
  */
-import { tripleTap } from './calc';
+import { konamiStep, type KeyPress } from './calc';
 import { Camera } from './camera';
 import { dirBetween, opposite, rotateCW, type Dir } from './dirs';
 import type { ToolId } from './types';
@@ -76,12 +77,12 @@ export function lockSentence(id: string): string {
   return '';
 }
 
-/** What a machine's mode means, for messages: the order of a Subtractor / Combine, rounding, +1 / −1. */
+/** What a machine's mode means, for messages: the order of a Subtractor / Combine / Exponent, +1 / −1. */
 export function modeName(type: string, m: number): string {
   switch (type) {
     case 'subtractor': return m ? 'B − A' : 'A − B';
     case 'combine': return m ? 'B, A' : 'A, B';
-    case 'divider': return m ? 'ROUND UP' : 'ROUND DOWN';
+    case 'exponent': return m ? 'B ^ A' : 'A ^ B';
     case 'incdec': return m ? '−1' : '+1';
     default: return '';
   }
@@ -102,8 +103,8 @@ export class Input {
   private keys = new Set<string>();
   private downX = 0;
   private downY = 0;
-  /** Mode for the next Subtractor / Combine / Divider / +1−1 you place (T while one is armed). */
-  placeMode: Record<string, number> = { subtractor: 0, combine: 0, divider: 0, incdec: 0 };
+  /** Mode for the next Subtractor / Combine / Exponent / +1−1 you place (T while one is armed). */
+  placeMode: Record<string, number> = { subtractor: 0, combine: 0, exponent: 0, incdec: 0 };
   /** v0.9: a wormhole entrance waiting for its exit (the lit squares are where the exit may go). */
   private wormAt: { x: number; y: number; dir: Dir } | null = null;
   /** Undo / redo history of the player's edits (v0.8). */
@@ -133,8 +134,8 @@ export class Input {
     window.addEventListener('blur', () => this.keys.clear());
   }
 
-  private eqTimes: number[] = [];
-  private eqSnap: [number, number, number] | null = null;
+  /** v1.1: the last few key presses, for the Konami code (↑↑↓↓←→←→ A B) that opens the hidden calculator. */
+  private konami: KeyPress[] = [];
 
   selectTool(t: ToolId | null) {
     if (t && !this.world().isUnlocked(t)) {
@@ -382,6 +383,13 @@ export class Input {
       return;
     }
     if (e.ctrlKey || e.metaKey) return; // other Ctrl shortcuts belong to the browser, not the tool keys
+    // hidden (v1.1): the Konami code opens the calculator. Arrows and A still pan on the way; the final B would pick
+    // +1 / −1, so it is swallowed and the tool in hand stays as it was.
+    if (!e.repeat && konamiStep(this.konami, k, performance.now()) && this.hooks.openCalc) {
+      e.preventDefault();
+      this.hooks.openCalc();
+      return;
+    }
     if (['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) { this.keys.add(k); e.preventDefault(); return; }
     if (k === ' ' || k === 'p') { e.preventDefault(); this.hooks.togglePause(); return; }
     if (k === 'h' || k === '?' || k === 'f1') { e.preventDefault(); this.hooks.toggleHelp(); return; }
@@ -397,21 +405,11 @@ export class Input {
       }
       return;
     }
-    if (k === 'delete' || k === 'backspace') { this.toggleDelete(); return; } // X is the Square tool since 0.6
+    if (k === 'delete' || k === 'backspace') { this.toggleDelete(); return; }
     if (k === 'q') { this.pipette(); return; }
     if (k === 'f' || k === 'home') { this.cam.x = 0.5; this.cam.y = 0.5; return; }
     if (k === 'k') { this.hooks.toggleMute?.(); return; } // mute moved from M to K in 0.6
     if (k === 'g') { this.hooks.toggleGoals?.(); return; }
-    if (k === '=') {
-      // hidden: three quick presses open the calculator (and undo the two zoom steps they made)
-      const now = performance.now();
-      if (!this.eqTimes.length || now - this.eqTimes[0] > 1000) { this.eqTimes.length = 0; this.eqSnap = [this.cam.x, this.cam.y, this.cam.scale]; }
-      if (tripleTap(this.eqTimes, now) && this.hooks.openCalc) {
-        if (this.eqSnap) [this.cam.x, this.cam.y, this.cam.scale] = this.eqSnap;
-        this.hooks.openCalc();
-        return;
-      }
-    }
     if (k === '=' || k === '+') { this.cam.zoomAt(this.cam.width / 2, this.cam.height / 2, 1.2); this.hooks.onNav?.('zoom'); return; }
     if (k === '-' || k === '_') { this.cam.zoomAt(this.cam.width / 2, this.cam.height / 2, 1 / 1.2); this.hooks.onNav?.('zoom'); return; }
     if (k === 't') { const w = this.world(); this.history.begin(w); this.toggleMode(); this.history.commit(w); return; }

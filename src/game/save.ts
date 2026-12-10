@@ -2,11 +2,15 @@
  * Save and load with localStorage (a small notebook the browser keeps on THIS computer).
  * No accounts, no server.
  *
- * SAVE FORMAT v9 (JSON, build 1.0; v8 = 0.9, v7 = 0.8, v6 = 0.7, v5 = 0.6, v4 = 0.5, v3 = 0.3–0.4 all load and are migrated, see migrateMode()).
+ * SAVE FORMAT v10 (JSON, build 1.1; v9 = 1.0, v8 = 0.9, v7 = 0.8, v6 = 0.7, v5 = 0.6, v4 = 0.5, v3 = 0.3–0.4 all load and are migrated, see migrateMode()).
  * v0.9: Mergers and Routers no longer exist. In an older save each one becomes a plain trace on the same square facing the
  * same way (a Merger takes its input from the side that is fed, back first; a Router passes straight through), so the
  * stream that ran through it keeps running; a Router's side outputs and a Merger's extra inputs are lost (see lastMigration).
  * New: wormhole ends ("wormin" / "wormout"); their pairing is worked out from the board, nothing extra is stored.
+ * v1.1 (v10): Dividers, Squares and Cubes no longer exist (Factorial and Exponent took their corner slots). In an older save
+ * each one becomes a plain trace on the same square facing the same way, fed from its back; whatever it held is lost.
+ * New: Factorial ("factorial") and Exponent ("exponent", m = 1 swaps A and B) pieces, sandbox.extreme (the 9999 mode)
+ * and negative sandbox glitches (−1 … −9).
  * v0.8 adds per-level score clocks (ls), scored flags (sc) and a flag on traces the game drew (au: not the player's parts).
  * v0.7: glitches (wells) are restored from the save's own list (positions + numbers), so a board saved by an older build keeps
  * its layout even though new Stage 1 boards put the 0 above the CPU. A Stage 1 save made before the CPU was on whose picked
@@ -24,7 +28,7 @@
  *   zw?: [x, y]                 // 0-well picked before the CPU switched on (0.4)
  *   buildings: [ { t, x, y, d, i?, tok?, a?, b?, c?, o?, m?, f? } ]
  *      t = type, d = facing, i = belt input side, tok = [value, progress, fromSide, outSide, made],
- *      a / b / c / o = numbers held in a machine, m = mode (subtractor / combine / divider / incdec), f = router filters (≤ v7, ignored),
+ *      a / b / c / o = numbers held in a machine, m = mode (subtractor / combine / exponent / incdec), f = router filters (≤ v7, ignored),
  *      r = repeater copies left, mf = repeater made-flags [a, out] (1 = tool-made)
  * }
  * Older saves (v1, v2) can't carry over to the new stage plan: the game starts fresh and says so.
@@ -34,21 +38,21 @@ import type { Camera } from './camera';
 import { leftOf, opposite, rightOf, type Dir } from './dirs';
 import type { BType, ToolId } from './types';
 import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, type SandboxConfig } from './board';
-import { ALL_UNLOCKS, TOOL_ORDER, TOOL_INFO, World } from './world';
+import { ALL_UNLOCKS, RETIRED_TYPES, TOOL_ORDER, TOOL_INFO, World } from './world';
 
 export const SAVE_KEY = 'numberz.save.v3';
 export const SANDBOX_KEY = 'numberz.sandbox.v3';
 export const OLD_KEYS = ['numberz.save.v2', 'numberz.save.v1'];
-const VERSION = 9;
-/** Save versions this build can read (3 = builds 0.3–0.4 … 8 = build 0.9; all migrated on load). */
-const READABLE = [3, 4, 5, 6, 7, 8, 9];
-/** What the last load converted (old Mergers / Routers → streams), for a one-time notice. */
-export const lastMigration = { mergers: 0, routers: 0 };
+const VERSION = 10;
+/** Save versions this build can read (3 = builds 0.3–0.4 … 8 = build 0.9, 9 = build 1.0; all migrated on load). */
+const READABLE = [3, 4, 5, 6, 7, 8, 9, 10];
+/** What the last load converted (old Mergers / Routers / Dividers / Squares / Cubes → streams), for a one-time notice. */
+export const lastMigration = { mergers: 0, routers: 0, tools: 0 };
 /** Machine / tool ids renamed between builds (0.6: Digit Sum became Root). */
 export const RENAMED: Record<string, string> = { digitsum: 'root' };
 
 type Tok = [number, number, Dir, Dir, number];
-interface SavedBuilding { t: BType | 'merger' | 'router'; x: number; y: number; d: Dir; i?: Dir; tok?: Tok; a?: number; b?: number; c?: number; o?: number; m?: number; f?: (number | null)[]; r?: number; mf?: [number, number]; au?: 1 }
+interface SavedBuilding { t: BType | 'merger' | 'router' | 'divider' | 'square' | 'cube'; x: number; y: number; d: Dir; i?: Dir; tok?: Tok; a?: number; b?: number; c?: number; o?: number; m?: number; f?: (number | null)[]; r?: number; mf?: [number, number]; au?: 1 }
 interface SaveData {
   version: number; mode: 'story' | 'sandbox'; sandbox?: SandboxConfig; seed: number; stage: number; reached: number;
   stageComplete: boolean; allDone: boolean; cornersOn: boolean;
@@ -92,7 +96,7 @@ export function serialize(w: World, cam: Camera): SaveData {
 const TOOL_FOR: Record<string, ToolId> = { ...Object.fromEntries(TOOL_ORDER.map((t) => [TOOL_INFO[t].type, t])), digitsum: 'root' };
 const isInt = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
 const isDir = (n: unknown): n is Dir => isInt(n, 0, 3);
-const isNum = (n: unknown): n is number => isInt(n, -999, 999);
+const isNum = (n: unknown): n is number => isInt(n, -9999, 9999);
 
 function cleanSandbox(c: unknown): SandboxConfig {
   const o = (c && typeof c === 'object' ? c : {}) as Partial<SandboxConfig>;
@@ -103,6 +107,7 @@ function cleanSandbox(c: unknown): SandboxConfig {
     disabled: Array.isArray(o.disabled) ? o.disabled.map((x) => (typeof x === 'string' ? RENAMED[x] ?? x : x)).filter((x) => ALL_UNLOCKS.includes(x)) : [], // 0.4 upgrade ids (adder3, subneg, …) are built in now: dropped
     negatives: o.negatives === true,
     big: o.big === true,
+    extreme: o.extreme === true,
   };
 }
 
@@ -112,9 +117,11 @@ export function deserialize(data: unknown, cam?: Camera): World {
   if (!d || typeof d !== 'object' || !READABLE.includes(d.version) || !Array.isArray(d.buildings) || !isInt(d.seed, 0, 0xffffffff)) throw new Error('unknown save format');
   const old = d.version === 3;
   let w: World;
+  const own = Array.isArray(d.wells) && d.wells.length > 0 && d.wells.every((s) => s && isInt(s.x, -1000, 1000) && isInt(s.y, -1000, 1000) && isInt(s.v, -9, 9));
   if (d.mode === 'sandbox') {
     w = new World(d.seed, 1);
-    w.setupSandbox(cleanSandbox(d.sandbox));
+    // goals come from the save's own glitches (1.1: new boards may differ, e.g. negative glitches when negatives are ON)
+    w.setupSandbox(cleanSandbox(d.sandbox), own ? d.wells.map((s) => ({ x: s.x, y: s.y, value: s.v! })) : undefined);
   } else {
     w = new World(d.seed, isInt(d.stage, 1, LAST_STAGE) ? d.stage : 1);
   }
@@ -131,7 +138,6 @@ export function deserialize(data: unknown, cam?: Camera): World {
   }
   w.refreshUnlocks();
   if (Array.isArray(d.pinLast)) d.pinLast.forEach((ago, i) => { if (i < n && Number.isFinite(ago)) w.pinLast[i] = w.tick - ago; });
-  const own = Array.isArray(d.wells) && d.wells.length > 0 && d.wells.every((s) => s && isInt(s.x, -1000, 1000) && isInt(s.y, -1000, 1000) && isInt(s.v, 0, 9));
   if (own) {
     // the save's own glitch layout (0.7 moved the Stage 1 0; older saves keep the board they were played on)
     w.clearWells();
@@ -139,7 +145,7 @@ export function deserialize(data: unknown, cam?: Camera): World {
   } else if (Array.isArray(d.wells)) for (const s of d.wells) {
     const wb = w.get(s?.x, s?.y);
     if (wb && wb.type === 'well' && Array.isArray(s.o)) wb.outs = s.o.filter(isDir);
-    if (wb && wb.type === 'well' && isInt(s.v, 0, 9)) wb.value = s.v; // the player's pick of 0-well swaps two numbers
+    if (wb && wb.type === 'well' && isInt(s.v, -9, 9)) wb.value = s.v; // the player's pick of 0-well swaps two numbers
   }
   if (Array.isArray(d.zw)) { const zb = w.get(d.zw[0], d.zw[1]); if (zb?.type === 'well') w.zeroWell = zb.id; }
   if (w.wellsHidden && w.zeroWell !== null) {
@@ -149,11 +155,11 @@ export function deserialize(data: unknown, cam?: Camera): World {
     const zero = [...w.buildings].find((b) => b.type === 'well' && b.value === 0);
     if (zb && zero && zb !== zero) { zero.value = zb.value; zb.value = 0; }
   }
-  lastMigration.mergers = 0; lastMigration.routers = 0;
+  lastMigration.mergers = 0; lastMigration.routers = 0; lastMigration.tools = 0;
   const retired: SavedBuilding[] = [];
   for (const s of d.buildings) {
     if (!s || !isInt(s.x, -1000, 1000) || !isInt(s.y, -1000, 1000) || !isDir(s.d)) continue;
-    if (s.t === 'merger' || s.t === 'router') { retired.push(s); continue; } // after the rest, so we can see what feeds them
+    if (s.t === 'merger' || s.t === 'router' || RETIRED_TYPES.includes(s.t)) { retired.push(s); continue; } // after the rest, so we can see what feeds them
     const tool = TOOL_FOR[s.t];
     if (!tool && s.t !== 'wormout') continue;
     const b = s.t === 'wormout' ? w.placeWormExit(s.x, s.y, s.d) : w.place(tool, s.x, s.y, s.d, isDir(s.i) ? s.i : undefined, true);
@@ -171,6 +177,7 @@ export function deserialize(data: unknown, cam?: Camera): World {
   }
   // v0.9: a Merger / Router from an older save becomes a plain trace on its square, facing the same way. A Merger takes
   // its input from the side that is fed (back first, then left, right); a Router just passes straight through.
+  // v1.1: a Divider / Square / Cube does the same as a Router: a plain trace fed from its back (numbers it held are lost).
   for (const s of retired) {
     const back = opposite(s.d);
     let inD: Dir = back;
@@ -180,7 +187,7 @@ export function deserialize(data: unknown, cam?: Camera): World {
     }
     const b = w.place('belt', s.x, s.y, s.d, inD, true);
     if (!b) continue;
-    if (s.t === 'merger') lastMigration.mergers++; else lastMigration.routers++;
+    if (s.t === 'merger') lastMigration.mergers++; else if (s.t === 'router') lastMigration.routers++; else { lastMigration.tools++; continue; }
     if (Array.isArray(s.tok) && isNum(s.tok[0])) b.token = { v: s.tok[0], p: Math.min(0.5, Math.max(0, Number(s.tok[1]) || 0)), from: inD, out: s.d, px: NaN, py: NaN, m: s.tok[4] === 1 };
   }
   for (let i = 0; i < n; i++) w.liveNow[i] = w.isLive(i);
@@ -204,11 +211,11 @@ export function deserialize(data: unknown, cam?: Camera): World {
  *  Subtractor: 0.4 had 0 = bigger − smaller and 1 = A − B. 0.5 has 0 = A − B and 1 = B − A (T flips). Both old modes
  *  become A − B (the old safe mode has no exact match; a negative result is now possible, T flips it).
  *  Divider: 0.4 had 0 = clean only, 1 = round down, 2 = round up. 0.5 has 0 = round down, 1 = round up.
- * Corner progress needs no mapping: every corner keeps the same targets (EVEN/ODD/37, 9/27/73, 16/64/−47, 25/81/97);
+ * Corner progress needs no mapping (1.1 too: Factorial and Exponent reuse the Divider and Square + Cube slots): every corner keeps the same targets (EVEN/ODD/37, 9/27/73, 16/64/−47, 25/81/97);
  * only what each tier unlocks changed, and unlocks are worked out from the tiers on load.
  */
-export function migrateMode(type: BType, m: number): number {
-  if (type === 'divider') return m === 2 ? 1 : 0;
+export function migrateMode(type: BType | 'divider', m: number): number {
+  if (type === 'divider') return m === 2 ? 1 : 0; // (1.1: old Dividers turn into streams; kept for the record)
   return 0;
 }
 

@@ -4,14 +4,14 @@ import type { Dir } from './dirs';
 export type BType =
   | 'belt' | 'splitter' | 'well' | 'hub'
   | 'wormin' | 'wormout'                                           // v0.9 wormhole: entrance (takes numbers in its back) and exit (sends them on in front)
-  | 'adder' | 'multiplier' | 'subtractor' | 'divider' | 'combine'   // two inputs: A (left) and B (right), output in front (Adder: + C on the back)
-  | 'square' | 'cube' | 'negate' | 'root' | 'mirror' | 'incdec' // converters: one input on the back, output in front
+  | 'adder' | 'multiplier' | 'subtractor' | 'combine' | 'exponent'  // two inputs: A (left) and B (right), output in front (Adder: + C on the back)
+  | 'factorial' | 'negate' | 'root' | 'mirror' | 'incdec'          // converters: one input on the back, output in front
   | 'repeater'                                                       // one in the back, each number sent out twice (v0.5)
   | 'sink';                                              // TESTS ONLY (not a tool): swallows numbers and counts them in `value`
 
 /** What the player can pick from the toolbar. Wells are NOT placeable: the board generates them. */
 export type ToolId = 'belt' | 'adder' | 'multiplier' | 'root' | 'mirror' | 'splitter' | 'wormhole' | 'incdec'
-  | 'subtractor' | 'repeater' | 'negate' | 'divider' | 'combine' | 'square' | 'cube';
+  | 'subtractor' | 'repeater' | 'negate' | 'factorial' | 'combine' | 'exponent';
 
 /**
  * A number riding on a trace.
@@ -51,8 +51,8 @@ export interface Building {
   outs: Dir[];          // wells: active output sides (in the order they were connected)
   rr: number;           // wells: round-robin pointer
   toggle: number;       // splitter: index of the output that goes next
-  mode: number;         // subtractor / combine: 0 = A op B, 1 = B op A (T flips). divider: 0 round down, 1 round up. incdec: 0 = +1, 1 = −1
-  blocked: boolean;     // divider: dividing by 0 (holds its inputs and shows ÷0 until fixed)
+  mode: number;         // subtractor / combine / exponent: 0 = A op B, 1 = B op A (T flips). incdec: 0 = +1, 1 = −1
+  blocked: boolean;     // the machine has no answer for what it holds (Exponent: negative power; Factorial: negative number) and waits
   rep: number;          // repeater: copies of `out` still to send (2 per number)
   am: boolean;          // repeater: the number waiting in `a` was tool-made (the repeater only copies, it is not a tool)
   om: boolean;          // repeater: the number in `out` was tool-made

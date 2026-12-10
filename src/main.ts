@@ -247,10 +247,10 @@ function onEdit() { dirty = true; }
 
 /** Tell the player once when an old save's removed pieces were turned into plain streams. */
 function migrationNotice() {
-  const n = lastMigration.mergers + lastMigration.routers;
+  const n = lastMigration.mergers + lastMigration.routers + lastMigration.tools;
   if (!n) return;
   hud.toast(`OLD SAVE: ${n} REMOVED PIECE${n > 1 ? 'S' : ''} TURNED INTO STREAMS. CHECK THOSE SPOTS.`, 'wrap');
-  lastMigration.mergers = lastMigration.routers = 0;
+  lastMigration.mergers = lastMigration.routers = lastMigration.tools = 0;
 }
 
 /** Autosave: every few seconds when something changed, and whenever the tab is hidden or closed. */
@@ -496,7 +496,8 @@ function statusLine(): [string, string] {
     let modeTxt = '';
     if (HAS_MODE.has(hv.type)) modeTxt = ` · ${modeName(hv.type, world.modeOf(hv))} (T SWITCHES)`;
     if (hv.type === 'repeater') held = ` [IN=${f(hv.a)} OUT=${f(hv.out)}${hv.out !== null ? ` ×${hv.rep}` : ''}]`;
-    if (hv.blocked) return [`DIVIDE: ${f(hv.a)} ÷ 0 IS NOT ALLOWED. FEED B ANYTHING BUT 0.`, 'warn'];
+    if (hv.blocked && hv.type === 'exponent') return [`EXPONENT: A NEGATIVE POWER HAS NO WHOLE ANSWER. IT WAITS: FEED THE POWER 0 OR MORE (T SWAPS A AND B).`, 'warn'];
+    if (hv.blocked && hv.type === 'factorial') return [`FACTORIAL: ${f(hv.a)}! HAS NO ANSWER. IT WAITS: FEED IT 0 OR MORE.`, 'warn'];
     return [`${TOOL_INFO[id].label}${held}${modeTxt} · R ROTATE · Q COPY · RIGHT-CLICK DELETE`, ''];
   }
   if (world.allDone) return [world.mode === 'sandbox' ? 'SANDBOX CLEARED · FREE BUILD' : 'STORY COMPLETE · FREE BUILD', ''];

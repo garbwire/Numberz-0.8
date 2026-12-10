@@ -102,7 +102,7 @@ describe('sandbox boards', () => {
     expect(w.hub.size).toBe(6);
     expect(w.goals.length).toBe(16);
     expect(w.wellOutputs).toBe(4);
-    expect(w.isUnlocked('cube')).toBe(true);
+    expect(w.isUnlocked('exponent')).toBe(true);
     expect(w.isUnlocked('combine') && w.isUnlocked('repeater') && w.isUnlocked('mirror')).toBe(true);
     expect(w.cornersShown).toBe(false); // every tool picked in setup: no corner goals to show
     expect(w.isUnlocked('multiplier')).toBe(false);
