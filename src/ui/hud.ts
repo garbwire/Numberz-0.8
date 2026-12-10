@@ -13,7 +13,7 @@ import type { Settings } from '../game/settings';
 import { drawTokenShape } from '../game/sprites';
 import type { ToolId } from '../game/types';
 import { ALL_UNLOCKS, FLOW_WINDOW, STAGE_HOLD, TICK_HZ, TOOL_INFO, TOOL_ORDER, UPGRADES, World, tierLabel } from '../game/world';
-import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, type SandboxConfig } from '../game/board';
+import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, capFor, type SandboxConfig } from '../game/board';
 import { STATE_COLOR, fmt } from '../game/render';
 import { lockSentence, lockText } from '../game/input';
 import { makeWordmark, GLYPHS } from './wordmark';
@@ -131,7 +131,7 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.0'));
+    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.1'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
@@ -415,35 +415,48 @@ export class Hud {
   }
   openSettings() { if (this.overlayKind !== 'settings') this.toggleSettings(); }
 
-  // ================================================================ hidden calculator (cheat: = = = quickly)
+  // ================================================================ hidden calculator (cheat: the Konami code, v1.1)
   private calcKeys: ((e: KeyboardEvent) => void) | null = null;
-  /** A small calculator. Type or click; Enter (or the = button) works it out; Esc or the = KEY closes it. Not mentioned anywhere in the game. */
+  /**
+   * A small calculator. Type or click; Enter (or =) works it out; Esc closes it. v1.1: tool buttons (^ n! ‖ SUM MIRROR
+   * NEG +1 −1) that use the same math as the tools (calc.ts → toolmath.ts). The only hint in the game is the Help teaser.
+   */
   showCalc() {
     if (this.overlayKind === 'calc') { this.closeOverlay(); return; }
     const p = h('div', 'panel calc');
     const keys = ['C', '(', ')', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '⌫', '0', '.', '='];
+    // [button label, what it types, tooltip with its keyboard key]
+    const tools: [string, string, string][] = [
+      ['^', '^', 'Exponent: 5^2 = 25 (key ^)'], ['n!', '!', 'Factorial: 4! = 24 (key !)'], ['‖', '‖', 'Combine: 4‖7 = 47 (key |)'], ['SUM', 'sum(', 'Sum: sum(99) = 9 (key S)'],
+      ['MIRROR', 'mir(', 'Mirror: mir(37) = 73 (key M)'], ['NEG', 'neg(', 'Negate: neg(7) = −7 (key N)'], ['+1', 'inc(', '+1: inc(7) = 8 (key I)'], ['−1', 'dec(', '−1: dec(7) = 6 (key D)'],
+    ];
     p.innerHTML = `<div class="ptitle">CALCULATOR <button class="x" aria-label="Close">✕</button></div>
       <div class="cdisp"><div class="cexpr"></div><div class="cres">0</div></div>
+      <div class="ckeys ctools">${tools.map(([l, t, tip]) => `<button class="btn ck ct" data-k="${t}" title="${tip}">${l}</button>`).join('')}</div>
       <div class="ckeys">${keys.map((k) => `<button class="btn ck${k === '=' ? ' go' : ''}" data-k="${k}">${k}</button>`).join('')}</div>`;
     let expr = '';
     let res = '0';
     const show = () => { (p.querySelector('.cexpr') as HTMLElement).textContent = expr; (p.querySelector('.cres') as HTMLElement).textContent = res; };
+    const out = (v: number) => (v < 0 ? `−${-v}` : String(v));
     const press = (k: string) => {
       if (k === 'C') { expr = ''; res = '0'; }
-      else if (k === '⌫') expr = expr.slice(0, -1);
-      else if (k === '=') { const v = evaluate(expr); res = v === null ? 'ERROR' : String(v); if (v !== null) expr = String(v).replace('-', '−'); }
+      else if (k === '⌫') expr = expr.replace(/(?:[a-z]+\(|.)$/, ''); // a tool like "sum(" goes in one press
+      else if (k === '=') { const v = evaluate(expr); res = v === null ? 'ERROR' : out(v); if (v !== null) expr = out(v); }
       else expr += k;
-      if (k !== '=' && k !== 'C') { const v = evaluate(expr); if (v !== null) res = String(v); }
+      if (k !== '=' && k !== 'C') { const v = evaluate(expr); if (v !== null) res = out(v); }
       show();
     };
     p.querySelectorAll<HTMLButtonElement>('.ck').forEach((b) => b.addEventListener('click', () => { press(b.dataset.k!); b.blur(); }));
     p.querySelector('.x')!.addEventListener('click', () => this.closeOverlay());
     this.open('calc', p);
-    const map: Record<string, string> = { '*': '×', x: '×', '/': '÷', '-': '−', '+': '+', '(': '(', ')': ')', '.': '.', ',': '.', backspace: '⌫', delete: 'C', enter: '=' };
+    const map: Record<string, string> = {
+      '*': '×', x: '×', '/': '÷', '-': '−', '+': '+', '(': '(', ')': ')', '.': '.', ',': '.', backspace: '⌫', delete: 'C', enter: '=', '=': '=',
+      '^': '^', '!': '!', '|': '‖', s: 'sum(', m: 'mir(', n: 'neg(', i: 'inc(', d: 'dec(',
+    };
     this.calcKeys = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
       if (k === 'escape') return; // input.ts closes the panel
-      if (k === '=') { e.preventDefault(); e.stopImmediatePropagation(); this.closeOverlay(); return; }
+      if (e.ctrlKey || e.metaKey) return;
       const m = /^[0-9]$/.test(k) ? k : map[k];
       if (m) { e.preventDefault(); e.stopImmediatePropagation(); press(m); }
     };
@@ -481,9 +494,9 @@ export class Hud {
       <ol>
         <li>Each glitch leaks one number. In Stage <b>N</b> it feeds <b>N</b> sides (sandbox: 4). On a new board each glitch draws its number as a stream: continue it, or <kbd>Shift</kbd> + right-click to delete it.</li>
         <li><b>Streams</b> [1]: drag from a glitch to a pin. Only the raw <b>0</b> in Stage 1 L1 goes in untouched; it switches the CPU on.</li>
-        <li><b>Two-number tools</b> (+ × − ÷ ‖): <b>A</b> in the left pin, <b>B</b> in the right (Add also takes <b>C</b> in the back). <kbd>T</kbd> flips the order. <b>One-number tools</b> (√ ↔ ±1 x² x³ −x) take it in the back.</li>
+        <li><b>Two-number tools</b> (+ × − ‖ ^): <b>A</b> in the left pin, <b>B</b> in the right (Add also takes <b>C</b> in the back). <kbd>T</kbd> flips the order. <b>Exponent</b> makes A<sup>B</sup> (5, 2 → 25). <b>One-number tools</b> (n! ↔ −x ±1 √) take it in the back; <b>Factorial</b> makes n! (4 → 24). A tool with no answer (a negative power, or n! of a negative) waits.</li>
         <li><b>Corners</b> unlock tools: feed a corner its number 5 / 10 / 15 times per tier, in order.</li>
-        <li><b>99 is the max</b> (and −99 the lowest). Sandbox has a 999 mode.</li>
+        <li><b>99 is the max</b> (and −99 the lowest). Sandbox also has 999 and 9999 modes.</li>
         <li><b>Levels:</b> level N opens while levels 1…N−1 are <b style="color:#00ff66">LIVE</b> (right number in the last ${FLOW_WINDOW} s). Keep all live ${STAGE_HOLD} s to finish the stage.</li>
         <li><b>Wrong numbers</b> are refused and back up. A <b>Wormhole</b> jumps a stream 1–4 squares ahead, over other streams.</li>
       </ol>
@@ -500,6 +513,7 @@ export class Hud {
           <div class="sub">CONTROLS</div>
           <p class="small">Every key is in <b>⌨ CONTROLS</b> (top right, or Settings). Handy ones: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Q</kbd> copy a tool exactly, <kbd>T</kbd> switch its mode, <kbd>R</kbd> rotate.</p>
           <button class="btn ctl">⌨ CONTROLS</button>
+          <p class="small konami">Psst: there's a secret <b>“Konami code”</b> hidden in this game.</p>
         </div>
       </div>
       <div class="pfoot"><button class="btn go">GOT IT</button></div>`;
@@ -524,12 +538,11 @@ export class Hud {
       <div class="ptitle">CONTROLS <button class="x" aria-label="Close">✕</button></div>
       <div class="cgrid">
         <div><div class="sub">TOOLS</div><table class="keys">
-          ${row(kb('1', '2', '3', '4', '5'), '1 Stream · 2 Add · 3 Multiply · 4 Subtract · 5 Divide')}
-          ${row(kb('6', '7', '8', '9', '0'), '6 Splitter · 7 Wormhole · 8 Combine · 9 Repeater · 0 Mirror')}
-          ${row(kb('N', 'B', 'V'), 'N Negate · B +1 / −1 · V Sum')}
-          ${row(kb('C', 'X'), 'C Cube · X Square')}
+          ${row(kb('1', '2', '3', '4', '5'), '1 Stream · 2 Add · 3 Multiply · 4 Subtract · 5 Splitter')}
+          ${row(kb('6', '7', '8', '9', '0'), '6 Factorial · 7 Wormhole · 8 Combine · 9 Repeater · 0 Mirror')}
+          ${row(kb('M', 'N', 'B', 'V'), 'M Exponent · N Negate · B +1 / −1 · V Sum')}
           ${row(kb('Q'), 'Copy the tool under the cursor (same facing and T setting)')}
-          ${row(kb('T'), 'Switch Subtract/Combine order, Divide rounding, or +1/−1')}
+          ${row(kb('T'), 'Switch the A / B order (Subtract, Combine, Exponent) or +1 / −1')}
           ${row(kb('R'), 'Rotate (tool in hand, or the one under the cursor)')}
           ${row(`${kb('Delete')} / ${kb('Backspace')}`, 'Delete tool on / off')}
         </table></div>
@@ -612,7 +625,8 @@ export class Hud {
       <div class="setrow"><span>BOARD SEED</span><code class="seed">${this.actions.seed()}</code></div>
       <div class="setrow"><span>SAVE</span><button class="btn danger reset">${this.actions.mode() === 'sandbox' ? 'NEW SANDBOX' : 'NEW STORY'}</button></div>
       <div class="setrow"><span>MODE · ${this.actions.mode() === 'sandbox' ? 'SANDBOX' : 'STORY'}</span><button class="btn mode">MAIN MENU</button></div>
-      <p class="small">Progress saves automatically in this browser. Story and sandbox save separately.</p>`;
+      <p class="small">Progress saves automatically in this browser. Story and sandbox save separately.</p>
+      <div class="setrow"><span>PRIVACY</span><a class="btn privlink" href="/privacy" target="_blank" rel="noopener">READ ▸</a></div>`;
     const refresh = () => {
       p.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
         const k = seg.dataset.k as keyof Settings;
@@ -682,7 +696,7 @@ export class Hud {
     const c: SandboxConfig = { ...DEFAULT_SANDBOX, disabled: [] };
     const names: Record<string, string> = {
       adder: 'Add', multiplier: 'Multiply', root: 'Sum', mirror: 'Mirror', splitter: 'Splitter', wormhole: 'Wormhole',
-      incdec: '+1 / −1', subtractor: 'Subtract', repeater: 'Repeater', negate: 'Negate', divider: 'Divide', combine: 'Combine', square: 'Square', cube: 'Cube',
+      incdec: '+1 / −1', subtractor: 'Subtract', repeater: 'Repeater', negate: 'Negate', factorial: 'Factorial', combine: 'Combine', exponent: 'Exponent',
     };
     p.innerHTML = `
       <div class="ptitle">SANDBOX <button class="x" aria-label="Close">✕</button></div>
@@ -691,8 +705,8 @@ export class Hud {
       <div class="setrow"><span>CPU SIZE</span><span><input type="range" min="3" max="8" step="1" value="${c.hub}" class="hub"> <b class="hubv"></b></span></div>
       <div class="setrow"><span>GLITCHES</span><span><input type="range" min="8" max="40" step="1" value="${c.wells}" class="wells"> <b class="wellsv"></b></span></div>
       <div class="setrow"><span>TOOLS</span><span class="seg tools"><button class="btn" data-v="all">ALL UNLOCKED</button><button class="btn" data-v="corners">EARN AT CORNERS</button></span></div>
-      <div class="setrow"><span>NEGATIVE GOALS</span><span class="seg neg"><button class="btn" data-v="false">OFF</button><button class="btn" data-v="true">ON</button></span></div>
-      <div class="setrow"><span>MAX NUMBER</span><span class="seg big"><button class="btn" data-v="false">99</button><button class="btn" data-v="true">999 (HARDER)</button></span></div>
+      <div class="setrow"><span>NEGATIVE NUMBERS</span><span class="seg neg"><button class="btn" data-v="false">OFF</button><button class="btn" data-v="true">ON</button></span></div>
+      <div class="setrow"><span>MAX NUMBER</span><span class="seg big"><button class="btn" data-v="99">99</button><button class="btn" data-v="999">999 (HARDER)</button><button class="btn" data-v="9999">9999 (EXTREME)</button></span></div>
       <div class="sub">TOOLS OFF · TICK TO REMOVE A TOOL</div>
       <div class="handicaps">${ALL_UNLOCKS.map((id) => `<label><input type="checkbox" data-id="${id}"> ${names[id] ?? id}</label>`).join('')}</div>
       <div class="setrow"><span>SEED</span><input type="text" class="seedin" placeholder="random" inputmode="numeric"></div>
@@ -702,13 +716,13 @@ export class Hud {
       (p.querySelector('.wellsv') as HTMLElement).textContent = String(c.wells);
       p.querySelectorAll<HTMLButtonElement>('.tools button').forEach((b) => b.classList.toggle('on', b.dataset.v === c.tools));
       p.querySelectorAll<HTMLButtonElement>('.neg button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(c.negatives)));
-      p.querySelectorAll<HTMLButtonElement>('.big button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(c.big)));
+      p.querySelectorAll<HTMLButtonElement>('.big button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(capFor(c))));
     };
     (p.querySelector('.hub') as HTMLInputElement).addEventListener('input', (e) => { c.hub = parseInt((e.target as HTMLInputElement).value, 10); sync(); });
     (p.querySelector('.wells') as HTMLInputElement).addEventListener('input', (e) => { c.wells = parseInt((e.target as HTMLInputElement).value, 10); sync(); });
     p.querySelectorAll<HTMLButtonElement>('.tools button').forEach((b) => b.addEventListener('click', () => { c.tools = b.dataset.v as 'all' | 'corners'; sync(); }));
     p.querySelectorAll<HTMLButtonElement>('.neg button').forEach((b) => b.addEventListener('click', () => { c.negatives = b.dataset.v === 'true'; sync(); }));
-    p.querySelectorAll<HTMLButtonElement>('.big button').forEach((b) => b.addEventListener('click', () => { c.big = b.dataset.v === 'true'; sync(); }));
+    p.querySelectorAll<HTMLButtonElement>('.big button').forEach((b) => b.addEventListener('click', () => { c.big = b.dataset.v === '999'; c.extreme = b.dataset.v === '9999'; sync(); }));
     p.querySelector('.cont')?.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; this.hideSplash(); this.actions.continueSandbox(); });
     p.querySelector('.x')!.addEventListener('click', () => this.closeOverlay());
     p.querySelector('.no')!.addEventListener('click', () => this.closeOverlay());
@@ -758,7 +772,7 @@ export class Hud {
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">Math Matrix // BUILD 1.0</div>
+        <div class="logosub">Math Matrix // BUILD 1.1</div>
         ${locked ? `<form class="menu gate" autocomplete="off">
           <div class="gtitle">ENTER PASSWORD</div>
           <input class="pw" type="password" aria-label="Password" spellcheck="false">
@@ -773,7 +787,8 @@ export class Hud {
           <button class="btn settings">SETTINGS${small('&nbsp;')}</button>
         </div>
         <div class="splashfoot">CLICK TO START · K MUTES SOUND</div>
-      </div>`;
+      </div>
+      <a class="privlink" href="/privacy" target="_blank" rel="noopener">PRIVACY</a>`;
     el.querySelector('.logo')!.appendChild(makeLedLogo());
     // its own Matrix rain behind the menu
     const rc = document.createElement('canvas');

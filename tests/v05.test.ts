@@ -88,31 +88,34 @@ describe('new tool math', () => {
     expect(r('combine', 0, -9, 12)).toBe(-99);
   });
   it('mode-switch tools and their names (T)', () => {
-    expect([...HAS_MODE].sort()).toEqual(['combine', 'divider', 'incdec', 'subtractor']);
-    expect([...ORDERED].sort()).toEqual(['combine', 'subtractor']);
+    expect([...HAS_MODE].sort()).toEqual(['combine', 'exponent', 'incdec', 'subtractor']);
+    expect([...ORDERED].sort()).toEqual(['combine', 'exponent', 'subtractor']);
     expect(modeName('subtractor', 0)).toBe('A − B');
     expect(modeName('subtractor', 1)).toMatch(/^B − A/);
     expect(modeName('combine', 1)).toBe('B, A');
-    expect(modeName('divider', 0)).toBe('ROUND DOWN');
-    expect(modeName('divider', 1)).toBe('ROUND UP');
+    expect(modeName('exponent', 0)).toBe('A ^ B');
+    expect(modeName('exponent', 1)).toBe('B ^ A');
     expect(modeName('incdec', 1)).toBe('−1');
     expect(TOOL_INFO.incdec.label).toBe('+1 / −1');
   });
 });
 
-describe('the live equation on two-input machines (Chris: 64 − 3 should read 64 − 3)', () => {
+describe('the live equation on two-input machines (approved: 64 − 3 should read 64 − 3)', () => {
   const text = (p: { parts: [string, string][] }) => p.parts.map((x) => x[0]).join('');
   it('subtractor shows A − B in working order, and B − A when flipped', () => {
     expect(text(equationParts('subtractor', 0, 64, 3, null, 99))).toBe('64 − 3 = 61');
     expect(text(equationParts('subtractor', 1, 64, 3, null, 99))).toBe('3 − 64 = −61');
   });
-  it('empty pins show their letter; combine uses → ; divider shows its rounding and ÷0', () => {
+  it('empty pins show their letter; combine uses → ; exponent and factorial (1.1) show when they wait', () => {
     expect(text(equationParts('subtractor', 0, null, null, null, 99))).toBe('A − B');
     expect(text(equationParts('subtractor', 1, 5, null, null, 99))).toBe('B − 5');
     expect(text(equationParts('combine', 0, 1, 1, null, 99))).toBe('1 ‖ 1 → 11');
-    expect(text(equationParts('divider', 0, 7, 2, null, 99))).toBe('7 ÷ 2 ↓ = 3');
-    expect(text(equationParts('divider', 1, 7, 2, null, 99))).toBe('7 ÷ 2 ↑ = 4');
-    expect(text(equationParts('divider', 0, 7, 0, null, 99))).toContain('B = 0');
+    expect(text(equationParts('exponent', 0, 5, 2, null, 99))).toBe('5 ^ 2 = 25');
+    expect(text(equationParts('exponent', 1, 5, 2, null, 99))).toBe('2 ^ 5 = 32');
+    expect(text(equationParts('exponent', 0, 9, 9, null, 99))).toBe('9 ^ 9 → 99');
+    expect(text(equationParts('exponent', 0, 5, -1, null, 99))).toContain('WAITS');
+    expect(text(equationParts('factorial', 0, 4, null, null, 99))).toBe('4! = 24');
+    expect(text(equationParts('factorial', 0, -4, null, null, 99))).toContain('WAITS');
   });
 });
 

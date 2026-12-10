@@ -3,11 +3,12 @@
  *
  * THE CAP (v0.4, replaces the old wrap at 100): results never roll over. A result past the cap
  * just stops at the cap: 80 + 30 -> 99, 9 x 12 -> 99. Negatives stop at minus the cap: -60 - 50 -> -99.
- * Story mode caps at 99. The sandbox has a harder "999 mode" that caps at 999.
+ * Story mode caps at 99. The sandbox has a harder "999 mode" that caps at 999 and (v1.1) an EXTREME mode that caps at 9999.
  * Negative numbers come from the Subtractor (A − B), +1 / −1 below zero and the Negative converter; other tools keep a sign.
  */
 export const STORY_CAP = 99;
 export const BIG_CAP = 999;
+export const EXTREME_CAP = 9999;
 
 /** Clamp a raw result to -cap..cap (whole numbers; -0 becomes 0). */
 export function clampNum(raw: number, cap = STORY_CAP): number {
@@ -21,7 +22,7 @@ export function didClamp(raw: number, cap = STORY_CAP): boolean {
 }
 
 const PRIMES = new Set<number>();
-for (let n = 2; n <= BIG_CAP; n++) {
+for (let n = 2; n <= EXTREME_CAP; n++) {
   let p = true;
   for (let d = 2; d * d <= n; d++) if (n % d === 0) { p = false; break; }
   if (p) PRIMES.add(n);
@@ -34,8 +35,8 @@ export function isEven(n: number): boolean {
 }
 
 /**
- * Color by size and sign (v0.7, Chris's gradient). Ten bands each side of zero, each a tenth of the cap wide
- * (story / normal sandbox: 1–9, 10–19 … 90–99; 999 mode: 1–99, 100–199 … 900–999):
+ * Color by size and sign (v0.7, the approved gradient). Ten bands each side of zero, each a tenth of the cap wide
+ * (story / normal sandbox: 1–9, 10–19 … 90–99; 999 mode: 1–99, 100–199 … 900–999; 9999 mode: 1–999 … 9000–9999):
  *   negatives: −1 band = the faintest yellow → yellows → oranges → the deepest red for the most negative,
  *   0 = the ONLY white (a grey "off" 0 before the CPU is switched on),
  *   positives: 1 band = green → teal → cyan → blues → purples for the biggest numbers.
@@ -46,7 +47,7 @@ export const NEG_COLORS = ['#fff3b0', '#ffe377', '#ffcc4a', '#ffb02e', '#ff9122'
 export const ZERO_COLOR = '#ffffff';
 export const OFF_ZERO_COLOR = '#7f8c86';
 
-/** Width of one color band for a cap: 10 for ±99, 100 for ±999. */
+/** Width of one color band for a cap: 10 for ±99, 100 for ±999, 1000 for ±9999. */
 export function bandWidth(cap = STORY_CAP): number {
   return Math.ceil((cap + 1) / 10);
 }

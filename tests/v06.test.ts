@@ -33,9 +33,9 @@ function rig(info: Partial<EscInfo> = {}) {
 }
 
 describe('0.6 hotkeys', () => {
-  it('number keys 1–0 and letter keys N B V C X Z pick the tools in toolbar order', () => {
-    const want: [string, ToolId][] = [['1', 'belt'], ['2', 'adder'], ['3', 'multiplier'], ['4', 'subtractor'], ['5', 'divider'], ['6', 'splitter'],
-      ['7', 'wormhole'], ['8', 'combine'], ['9', 'repeater'], ['0', 'mirror'], ['n', 'negate'], ['b', 'incdec'], ['v', 'root'], ['c', 'cube'], ['x', 'square']];
+  it('number keys 1–0 and letter keys M N B V pick the tools in toolbar order (1.1)', () => {
+    const want: [string, ToolId][] = [['1', 'belt'], ['2', 'adder'], ['3', 'multiplier'], ['4', 'subtractor'], ['5', 'splitter'], ['6', 'factorial'],
+      ['7', 'wormhole'], ['8', 'combine'], ['9', 'repeater'], ['0', 'mirror'], ['m', 'exponent'], ['n', 'negate'], ['b', 'incdec'], ['v', 'root']];
     const { input, press } = rig();
     for (const [k, t] of want) { press(k); expect(input.tool, k).toBe(t); press(k); expect(input.tool).toBeNull(); }
     expect(want.map(([, t]) => t)).toEqual(TOOL_ORDER);
@@ -44,11 +44,11 @@ describe('0.6 hotkeys', () => {
     const { input, press } = rig();
     for (const k of ['u', 'e', 'i', 'o']) { press(k); expect(input.tool, k).toBeNull(); }
   });
-  it('Delete (or Backspace) toggles the delete tool; X is Square now, not delete', () => {
+  it('Delete (or Backspace) toggles the delete tool; X is not delete (and since 1.1 picks nothing)', () => {
     const { input, press } = rig();
     press('Delete'); expect(input.deleteMode).toBe(true);
     press('Delete'); expect(input.deleteMode).toBe(false);
-    press('x'); expect(input.deleteMode).toBe(false); expect(input.tool).toBe('square');
+    press('x'); expect(input.deleteMode).toBe(false); expect(input.tool).toBeNull();
   });
   it('K mutes (M does nothing now); G still folds the goals', () => {
     const { calls, press } = rig();
@@ -100,15 +100,15 @@ describe('0.5 → 0.6 saves', () => {
     expect(w.get(40, 40)!.a).toBe(47);
     expect(w.isUnlocked('root')).toBe(true);
     const sb = deserialize({ version: 4, mode: 'sandbox', seed: 7, stage: 1, reached: 0, camera: { x: 0, y: 0, scale: 56 }, wells: [], buildings: [],
-      sandbox: { ...DEFAULT_SANDBOX, disabled: ['digitsum', 'cube'] } });
-    expect(sb.sandbox!.disabled).toEqual(['root', 'cube']);
+      sandbox: { ...DEFAULT_SANDBOX, disabled: ['digitsum', 'mirror', 'cube'] } });
+    expect(sb.sandbox!.disabled).toEqual(['root', 'mirror']); // 1.1: Cube is gone, so its handicap is dropped
     expect(sb.isUnlocked('root')).toBe(false);
   });
   it('new saves write version 6 (0.7) and type "root"', () => {
     const w = new World(5); w.unlockAll();
     w.place('root', 40, 40, 1, undefined, true);
     const d = JSON.parse(JSON.stringify(serialize(w, new Camera())));
-    expect(d.version).toBe(9); // v1.0 writes v9
+    expect(d.version).toBe(10); // v1.1 writes v10
     expect(d.buildings.find((b: { t: string }) => b.t === 'root')).toBeTruthy();
   });
 });

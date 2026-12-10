@@ -9,7 +9,7 @@
  * 999 mode lets numbers (and goals) go up to 999.
  */
 import stagesData from '../data/stages.json';
-import { BIG_CAP, STORY_CAP, clampNum } from './numbers';
+import { BIG_CAP, EXTREME_CAP, STORY_CAP, clampNum } from './numbers';
 
 export interface StageDef { stage: number; name: string; hub: number; wells: number[]; goals: number[]; hints: string[]; par?: number[] }
 export const STAGE_DATA = stagesData as unknown as {
@@ -132,14 +132,30 @@ export interface SandboxConfig {
   disabled: string[];     // tool handicaps: tool ids that can't be used at all
   negatives: boolean;     // allow negative goals
   big: boolean;           // "999 mode" (harder): numbers go up to 999 / down to -999 instead of 99 / -99
+  extreme?: boolean;      // v1.1 "9999 mode" (EXTREME): numbers go up to 9999 / down to -9999 (wins over `big`)
 }
-export const DEFAULT_SANDBOX: SandboxConfig = { hub: 4, wells: 20, tools: 'all', disabled: [], negatives: false, big: false };
+export const DEFAULT_SANDBOX: SandboxConfig = { hub: 4, wells: 20, tools: 'all', disabled: [], negatives: false, big: false, extreme: false };
 
-/** Sandbox wells: random numbers 1–9 (always at least two 1s) at seeded positions. */
+/** The highest number a sandbox allows (story: no config → 99). */
+export function capFor(cfg: Pick<SandboxConfig, 'big' | 'extreme'> | null | undefined): number {
+  return cfg?.extreme ? EXTREME_CAP : cfg?.big ? BIG_CAP : STORY_CAP;
+}
+
+/**
+ * Sandbox wells: random numbers 1–9 (always at least two 1s) at seeded positions.
+ * v1.1: with negatives ON, 1 or 2 of the random wells (never the two 1s) are negative, −1 to −9. They use their own
+ * random stream, so a sandbox with negatives OFF gets exactly the same wells as before. (Saved sandboxes keep the wells
+ * stored in the save.)
+ */
 export function sandboxWells(seed: number, cfg: SandboxConfig): WellSpot[] {
   const r = rng(stageSeed(seed, 99));
   const vals = [1, 1];
   while (vals.length < cfg.wells) vals.push(1 + Math.floor(r() * 9));
+  if (cfg.negatives && vals.length > 2) {
+    const rn = rng(stageSeed(seed, 96));
+    const count = Math.min(vals.length - 2, 1 + Math.floor(rn() * 2));
+    for (let k = 0; k < count; k++) vals[vals.length - 1 - k] = -(1 + Math.floor(rn() * 9));
+  }
   return placeWells(stageSeed(seed, 98), cfg.hub, vals);
 }
 
@@ -155,7 +171,7 @@ export function sandboxGoals(seed: number, cfg: SandboxConfig, wells: WellSpot[]
   const off = new Set(cfg.disabled);
   let useAdd = !off.has('adder'), useMul = !off.has('multiplier'), useSub = !off.has('subtractor');
   if (!useAdd && !useMul && !useSub) useAdd = true;
-  const cap = cfg.big ? BIG_CAP : STORY_CAP;
+  const cap = capFor(cfg);
   let layer = new Set(raw);
   const depth: Map<number, number> = new Map();
   for (let k = 1; k <= 2; k++) {
@@ -164,7 +180,7 @@ export function sandboxGoals(seed: number, cfg: SandboxConfig, wells: WellSpot[]
       const vals: number[] = [];
       if (useAdd) vals.push(clampNum(a + b, cap));
       if (useMul) vals.push(clampNum(a * b, cap));
-      if (useSub) { vals.push(Math.abs(a - b)); if (cfg.negatives) vals.push(clampNum(a - b, cap)); }
+      if (useSub) { vals.push(clampNum(Math.abs(a - b), cap)); if (cfg.negatives) vals.push(clampNum(a - b, cap)); } // 1.1: |a − b| stops at the cap too (a negative glitch can push it past)
       for (const v of vals) {
         if (!next.has(v)) { next.add(v); depth.set(v, k); }
       }

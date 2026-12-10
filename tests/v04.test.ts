@@ -98,15 +98,15 @@ describe('built-in modes and outputs', () => {
     w.toggleMode(s); expect(w.modeOf(s)).toBe(1);
     w.toggleMode(s); expect(w.modeOf(s)).toBe(0);
   });
-  it('Divider rounding switches down ↔ up (no clean-only mode), so clean division always works', () => {
+  it('Exponent order switches A^B ↔ B^A (1.1, replaces the 0.4 Divider rounding test)', () => {
     const w = fresh(); w.unlockAll();
-    const d = put(w, 'divider', 5, 5, 0);
+    const d = put(w, 'exponent', 5, 5, 0);
     const seenModes = [w.modeOf(d)];
     for (let i = 0; i < 2; i++) { w.toggleMode(d); seenModes.push(w.modeOf(d)); }
     expect(seenModes).toEqual([0, 1, 0]);
-    expect(World.compute('divider', 0, 8, 2)?.r).toBe(4);
-    expect(World.compute('divider', 1, 8, 2)?.r).toBe(4);
-    d.mode = 2; // an out-of-range mode falls back to round down
+    expect(World.compute('exponent', 0, 5, 2)?.r).toBe(25);
+    expect(World.compute('exponent', 1, 5, 2)?.r).toBe(32);
+    d.mode = 2; // an out-of-range mode falls back to A^B
     expect(w.modeOf(d)).toBe(0);
   });
 });

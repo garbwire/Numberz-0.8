@@ -111,12 +111,12 @@ describe('wormhole: a linked entrance + exit', () => {
 });
 
 describe('hotkeys and toolbar (0.9)', () => {
-  it('7 Wormhole, 8 Combine, V Root, B +1/−1; N Negate, C Cube, X Square; nothing on Z', () => {
+  it('7 Wormhole, 8 Combine, V Root, B +1/−1; N Negate, M Exponent (1.1); nothing on Z, X or C', () => {
     const key = (t: keyof typeof TOOL_INFO) => TOOL_INFO[t].key.toUpperCase();
-    expect([key('wormhole'), key('combine'), key('root'), key('incdec'), key('negate'), key('cube'), key('square')]).toEqual(['7', '8', 'V', 'B', 'N', 'C', 'X']);
-    expect(TOOL_ORDER.map((t) => TOOL_INFO[t].key.toUpperCase())).not.toContain('Z');
-    expect(TOOL_ORDER).toEqual(['belt', 'adder', 'multiplier', 'subtractor', 'divider', 'splitter', 'wormhole', 'combine', 'repeater', 'mirror',
-      'negate', 'incdec', 'root', 'cube', 'square']);
+    expect([key('wormhole'), key('combine'), key('root'), key('incdec'), key('negate'), key('exponent')]).toEqual(['7', '8', 'V', 'B', 'N', 'M']);
+    for (const k of 'ZXC') expect(TOOL_ORDER.map((t) => TOOL_INFO[t].key.toUpperCase())).not.toContain(k);
+    expect(TOOL_ORDER).toEqual(['belt', 'adder', 'multiplier', 'subtractor', 'splitter', 'factorial', 'wormhole', 'combine', 'repeater', 'mirror',
+      'exponent', 'negate', 'incdec', 'root']);
   });
 });
 
@@ -194,7 +194,7 @@ describe('saves: 0.9 writes v8; 0.8 (v7) saves load, Mergers and Routers become 
     const { w } = rig('well7', false);
     run(w, 3);
     const data = JSON.parse(JSON.stringify(serialize(w, new Camera())));
-    expect(data.version).toBe(9); // v1.0 writes v9
+    expect(data.version).toBe(10); // v1.1 writes v10
     const w2 = deserialize(data, new Camera());
     expect(w2.get(12, 10)?.type).toBe('wormin');
     expect(w2.wormExitOf(w2.get(12, 10)!)?.x).toBe(15);
@@ -210,7 +210,7 @@ describe('saves: 0.9 writes v8; 0.8 (v7) saves load, Mergers and Routers become 
     const m = w2.get(6, 11)!, r = w2.get(20, 20)!;
     expect(m.type).toBe('belt'); expect(m.dir).toBe(2);
     expect(r.type).toBe('belt'); expect(r.dir).toBe(1); 
-    expect(lastMigration).toEqual({ mergers: 1, routers: 1 });
+    expect(lastMigration).toEqual({ mergers: 1, routers: 1, tools: 0 });
     expect(w2.isUnlocked('merger' as never)).toBe(false);
   });
   it('sandbox handicaps that named the Merger or Router are dropped', () => {

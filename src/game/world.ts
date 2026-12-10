@@ -25,8 +25,7 @@
  * v0.5: new tool lineup. The Adder (2 or 3 inputs) and the Splitter (2 or 3 outputs) have their 3-way ability built
  * in. New tools: Digit Sum (Root since 0.6), Mirror, Increment/Decrement (converters), Combine (two inputs, glues digits) and the
  * Repeater (sends every number out twice; it only copies, so it is not a "tool" for the CPU's tool-made rule).
- * Two-input machines with an order (Subtractor, Combine) flip A op B ↔ B op A with T. The Divider rounds down or up
- * (T) and only holds on ÷0.
+ * Two-input machines with an order (Subtractor, Combine) flip A op B ↔ B op A with T. (A Divider existed until 1.0.)
  *
  * v0.6: toolbar and hotkeys re-ordered (number keys 1–0, then letter keys N B V C X Z). Digit Sum became Root: the
  * DIGITAL root (digit sum repeated until one digit is left, 99 → 18 → 9), keeping the sign. Machine type 'digitsum'
@@ -42,14 +41,20 @@
  * squares in between). A number reaching the middle of the entrance reappears in the middle of the exit and goes on out
  * of its front. One entrance → one exit; no merging, no sorting. Like the Repeater it only moves numbers, so it never
  * makes a number "tool-made". Pairing is worked out from the board (wormExitOf / wormEntranceOf), never stored.
+ *
+ * v1.1: the EXPONENT (two inputs, A^B; T swaps A and B; a negative power makes it wait) replaces Square and Cube, and
+ * FACTORIAL (one input, n!; a negative number makes it wait) replaces the Divider. They take over the corner slots of the
+ * tools they replace (bottom-left tier 3 and tier 1). Old saves turn removed pieces into plain streams (save.ts).
+ * The math itself lives in toolmath.ts, shared with the hidden calculator.
  */
 import { DX, DY, leftOf, opposite, rightOf, type Dir } from './dirs';
-import { BIG_CAP, STORY_CAP, clampNum, didClamp, isEven } from './numbers';
+import { STORY_CAP, clampNum, didClamp, isEven } from './numbers';
+import * as TM from './toolmath';
 import type { Building, BType, MachineOp, ToolId, Token } from './types';
 import upgradesData from '../data/upgrades.json';
 import { FLOOR_HALF } from './camera';
 import { parFor, scoreLevel, type LevelScore, type Par } from './score';
-import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, STAGE_DATA, ZERO_GLITCH, generateWells, hubOrigin, newSeed, sandboxGoals, sandboxWells, zeroRing, type SandboxConfig } from './board';
+import { DEFAULT_SANDBOX, LAST_STAGE, capFor, STAGES, STAGE_DATA, ZERO_GLITCH, generateWells, hubOrigin, newSeed, sandboxGoals, sandboxWells, zeroRing, type SandboxConfig, type WellSpot } from './board';
 
 export const TICK_HZ = 60;
 export const DT = 1 / TICK_HZ;
@@ -65,18 +70,20 @@ export const UPGRADES = upgradesData as unknown as { tracks: UpgradeTrack[] };
 export const CORNER_SHORT = ['TL', 'TR', 'BR', 'BL'];
 
 /** Every unlockable thing: tools plus the upgrades that change a tool. */
-export const ALL_UNLOCKS = ['adder', 'multiplier', 'subtractor', 'divider', 'splitter', 'wormhole', 'repeater', 'mirror', 'negate', 'combine', 'incdec', 'cube', 'square', 'root'];
+export const ALL_UNLOCKS = ['adder', 'multiplier', 'subtractor', 'splitter', 'factorial', 'wormhole', 'combine', 'repeater', 'mirror', 'exponent', 'negate', 'incdec', 'root'];
 /** Unlock ids from 0.4 saves / sandbox handicaps that no longer exist (their ability is built in now). */
-export const RETIRED_UNLOCKS = ['adder3', 'splitter3', 'subneg', 'divround', 'merger', 'router'];
+export const RETIRED_UNLOCKS = ['adder3', 'splitter3', 'subneg', 'divround', 'merger', 'router', 'divider', 'square', 'cube'];
+/** v1.1: machine types that no longer exist. In an old save each one becomes a plain stream (save.ts). */
+export const RETIRED_TYPES = ['divider', 'square', 'cube'];
 /** v0.9: how far a wormhole reaches: its exit sits 1–4 squares straight ahead of the entrance (up to 3 squares in between). */
 export const WORM_RANGE = 4;
 
-export const TWO_IN = new Set<BType>(['adder', 'multiplier', 'subtractor', 'divider', 'combine']);
-export const ONE_IN = new Set<BType>(['square', 'cube', 'negate', 'root', 'mirror', 'incdec', 'repeater']);
-/** Machines whose T key switches a mode: Subtractor / Combine (flip the order), Divider (round ↓ / ↑), Inc/Dec (+1 / −1). */
-export const HAS_MODE = new Set<BType>(['subtractor', 'combine', 'divider', 'incdec']);
+export const TWO_IN = new Set<BType>(['adder', 'multiplier', 'subtractor', 'combine', 'exponent']);
+export const ONE_IN = new Set<BType>(['factorial', 'negate', 'root', 'mirror', 'incdec', 'repeater']);
+/** Machines whose T key switches a mode: Subtractor / Combine / Exponent (swap A and B), +1/−1 (+1 / −1). */
+export const HAS_MODE = new Set<BType>(['subtractor', 'combine', 'exponent', 'incdec']);
 /** Two-input machines where the order matters: T flips A op B ↔ B op A. */
-export const ORDERED = new Set<BType>(['subtractor', 'combine']);
+export const ORDERED = new Set<BType>(['subtractor', 'combine', 'exponent']);
 export const isMachine = (t: BType) => TWO_IN.has(t) || ONE_IN.has(t);
 
 export const TOOL_INFO: Record<ToolId, { type: BType; label: string; key: string; desc: string }> = {
@@ -85,19 +92,18 @@ export const TOOL_INFO: Record<ToolId, { type: BType; label: string; key: string
   multiplier: { type: 'multiplier', label: 'MULTIPLY', key: '3', desc: 'Multiply 2 inputs.' },
   root: { type: 'root', label: 'SUM', key: 'V', desc: 'Sum digits to one: 99 → 18 → 9.' },
   mirror: { type: 'mirror', label: 'MIRROR', key: '0', desc: 'Reverses digits: 37 → 73.' },
-  splitter: { type: 'splitter', label: 'SPLITTER', key: '6', desc: 'Splits a stream into 2 or 3.' },
+  splitter: { type: 'splitter', label: 'SPLITTER', key: '5', desc: 'Splits a stream into 2 or 3.' },
   wormhole: { type: 'wormin', label: 'WORMHOLE', key: '7', desc: 'Cross streams (1–4 spaces)' },
   incdec: { type: 'incdec', label: '+1 / −1', key: 'B', desc: 'Adds 1 (T: subtracts 1).' },
   subtractor: { type: 'subtractor', label: 'SUBTRACT', key: '4', desc: 'Subtract 2 inputs (swap input with T).' },
   repeater: { type: 'repeater', label: 'REPEATER', key: '9', desc: 'Increase stream rate. (Glitched numbers stay raw).' },
   negate: { type: 'negate', label: 'NEGATE', key: 'N', desc: 'Convert input to negative.' },
-  divider: { type: 'divider', label: 'DIVIDE', key: '5', desc: 'Divides 2 inputs (use T to round up/down).' },
+  factorial: { type: 'factorial', label: 'FACTORIAL', key: '6', desc: 'n!: 4 → 24 (4 × 3 × 2 × 1). 0! = 1.' },
   combine: { type: 'combine', label: 'COMBINE', key: '8', desc: 'Joins digits: 4, 7 → 47. T flips the order.' },
-  square: { type: 'square', label: 'SQUARE', key: 'X', desc: 'x²: 7 → 49.' },
-  cube: { type: 'cube', label: 'CUBE', key: 'C', desc: 'x³: 3 → 27.' },
+  exponent: { type: 'exponent', label: 'EXPONENT', key: 'M', desc: 'A^B: 5, 2 → 25. T swaps A and B (→ 32).' },
 };
-export const TOOL_ORDER: ToolId[] = ['belt', 'adder', 'multiplier', 'subtractor', 'divider', 'splitter', 'wormhole', 'combine', 'repeater', 'mirror',
-  'negate', 'incdec', 'root', 'cube', 'square'];
+export const TOOL_ORDER: ToolId[] = ['belt', 'adder', 'multiplier', 'subtractor', 'splitter', 'factorial', 'wormhole', 'combine', 'repeater', 'mirror',
+  'exponent', 'negate', 'incdec', 'root'];
 
 /** Where a tool / upgrade comes from: 'start', 'L1' (Stage 1 Level 1), or a corner tier. */
 export function unlockSource(id: string): { kind: 'start' } | { kind: 'L1' } | { kind: 'corner'; track: number; tier: number } {
@@ -221,11 +227,15 @@ export class World {
   }
 
   /** Fresh sandbox board from a config (CPU size, well count, tools). */
-  setupSandbox(cfg: SandboxConfig = DEFAULT_SANDBOX) {
+  /**
+   * A new sandbox board from its config. `saved` (v1.1): the glitches a save holds; the goals are worked out from THOSE,
+   * so a sandbox saved before 1.1 keeps its goals even though new boards with negatives ON now get negative glitches.
+   */
+  setupSandbox(cfg: SandboxConfig = DEFAULT_SANDBOX, saved?: WellSpot[]) {
     this.mode = 'sandbox';
     this.sandbox = { ...cfg, disabled: [...cfg.disabled] };
     this.stage = 1;
-    const wells = sandboxWells(this.seed, cfg);
+    const wells = saved?.length ? saved : sandboxWells(this.seed, cfg);
     const depth = new Map<number, number>();
     const goals = sandboxGoals(this.seed, cfg, wells, depth);
     this.buildBoard(cfg.hub, wells, goals, [], goals.map((g) => depth.get(g) ?? 2));
@@ -331,8 +341,8 @@ export class World {
   get beltSpeed(): number { return BELT_SPEED; }
   get craftTime(): number { return CRAFT_TIME; }
   get wellPeriod(): number { return WELL_PERIOD; }
-  /** The highest number allowed: 99 (story, normal sandbox) or 999 (sandbox 999 mode). */
-  get cap(): number { return this.sandbox?.big ? BIG_CAP : STORY_CAP; }
+  /** The highest number allowed: 99 (story, normal sandbox), 999 (sandbox HARDER) or 9999 (sandbox EXTREME, v1.1). */
+  get cap(): number { return capFor(this.sandbox); }
   /** Stage 1 before the CPU is on: every glitch except the 0 is hidden ("?") and pours nothing. */
   get wellsHidden(): boolean { return this.hideWells && this.mode === 'story' && this.stage === 1 && !this.cornersOn; }
   /** Is this glitch a hidden "?" right now? */
@@ -505,7 +515,7 @@ export class World {
     return true;
   }
 
-  /** T key: Subtractor / Combine flip the order (A op B ↔ B op A), Divider rounds down / up, Inc/Dec switches +1 / −1. */
+  /** T key: Subtractor / Combine / Exponent flip the order (A op B ↔ B op A), +1/−1 switches +1 / −1. */
   toggleMode(b: Building): boolean {
     if (!HAS_MODE.has(b.type)) return false;
     b.mode = b.mode ? 0 : 1;
@@ -555,9 +565,9 @@ export class World {
       case 'belt': return side === target.inDir;
       case 'wormin': return side === opposite(target.dir);
       case 'wormout': return false;
-      case 'splitter': case 'square': case 'cube': case 'negate': case 'root': case 'mirror': case 'incdec': case 'repeater': return side === opposite(target.dir);
+      case 'splitter': case 'factorial': case 'negate': case 'root': case 'mirror': case 'incdec': case 'repeater': return side === opposite(target.dir);
       case 'adder': return side === leftOf(target.dir) || side === rightOf(target.dir) || side === opposite(target.dir);
-      case 'multiplier': case 'subtractor': case 'divider': case 'combine': return side === leftOf(target.dir) || side === rightOf(target.dir);
+      case 'multiplier': case 'subtractor': case 'combine': case 'exponent': return side === leftOf(target.dir) || side === rightOf(target.dir);
       case 'well': return false;
       case 'sink': return true;
       case 'hub': return this.hubPin(tx, ty, side) !== null;
@@ -712,12 +722,12 @@ export class World {
         tok.out = this.pickOut(target, this.splitOuts(target));
         return true;
       }
-      case 'adder': case 'multiplier': case 'subtractor': case 'divider': case 'combine':
+      case 'adder': case 'multiplier': case 'subtractor': case 'combine': case 'exponent':
         if (side === leftOf(target.dir) && target.a === null) { target.a = tok.v; return true; }
         if (side === rightOf(target.dir) && target.b === null) { target.b = tok.v; return true; }
         if (target.type === 'adder' && side === opposite(target.dir) && target.c === null) { target.c = tok.v; return true; }
         return false;
-      case 'square': case 'cube': case 'negate': case 'root': case 'mirror': case 'incdec': case 'repeater':
+      case 'factorial': case 'negate': case 'root': case 'mirror': case 'incdec': case 'repeater':
         if (side === opposite(target.dir) && target.a === null) { target.a = tok.v; target.am = tok.m; return true; }
         return false;
       case 'hub':
@@ -788,11 +798,12 @@ export class World {
   }
 
   /**
-   * The math of every tool. Returns null only when the Divider is asked to divide by 0 (it holds).
+   * The math of every tool (toolmath.ts). Returns null when the tool has no answer and waits: an Exponent with a negative
+   * power, a Factorial of a negative number.
    *  subtractor: A − B (mode 1: B − A)        combine: A then B glued (mode 1: B then A)
-   *  divider: mode 0 rounds down, mode 1 rounds up (exact divisions are the same either way)
+   *  exponent: A^B (mode 1: B^A)              factorial: n! (0! = 1)
    *  incdec: mode 0 = +1, mode 1 = −1        root / mirror keep the sign
-   * The result stops at the cap (±99 story, ±999 sandbox 999 mode).
+   * The result stops at the cap (±99 story, ±999 / ±9999 in the bigger sandbox modes).
    */
   static compute(type: BType, mode: number, a: number, b: number | null, c: number | null = null, cap = STORY_CAP): { raw: number; r: number; clamped: boolean } | null {
     let raw: number;
@@ -801,52 +812,35 @@ export class World {
       case 'adder': raw = a + (b ?? 0) + (c ?? 0); break;
       case 'multiplier': raw = a * (b ?? 0); break;
       case 'subtractor': raw = x - (y ?? 0); break;
-      case 'divider': {
-        const d = b ?? 0;
-        if (d === 0) return null;
-        raw = mode === 1 ? Math.ceil(a / d) : Math.floor(a / d);
-        break;
-      }
-      case 'combine': raw = World.combine(x, y ?? 0); break;
-      case 'square': raw = a * a; break;
-      case 'cube': raw = a * a * a; break;
+      case 'exponent': { const v = TM.power(x, y ?? 0); if (v === null) return null; raw = v; break; }
+      case 'factorial': { const v = TM.factorial(a); if (v === null) return null; raw = v; break; }
+      case 'combine': raw = TM.combine(x, y ?? 0); break;
       case 'negate': raw = -a; break;
-      case 'root': raw = World.digitalRoot(a); break;
-      case 'mirror': raw = World.mirror(a); break;
-      case 'incdec': raw = mode === 1 ? a - 1 : a + 1; break;
+      case 'root': raw = TM.digitalRoot(a); break;
+      case 'mirror': raw = TM.mirror(a); break;
+      case 'incdec': raw = TM.incdec(a, mode === 1); break;
       default: return null;
     }
     if (Object.is(raw, -0)) raw = 0;
     return { raw, r: clampNum(raw, cap), clamped: didClamp(raw, cap) };
   }
   /** Root (digital root): add up the digits, again and again until one digit is left, keeping the sign (99 → 18 → 9, −47 → −2, 0 → 0). */
-  static digitalRoot(v: number): number {
-    let m = Math.abs(v);
-    while (m > 9) m = [...String(m)].reduce((t, d) => t + Number(d), 0);
-    return v < 0 ? -m : m;
-  }
+  static digitalRoot(v: number): number { return TM.digitalRoot(v); }
   /** Mirror: the digits of the size reversed, keeping the sign (137 → 731, 10 → 1, −37 → −73). */
-  static mirror(v: number): number {
-    const m = Number([...String(Math.abs(v))].reverse().join(''));
-    return v < 0 ? -m : m;
-  }
+  static mirror(v: number): number { return TM.mirror(v); }
   /**
    * Combine: the digits of the first number, then the digits of the second (4, 7 → 47; 1, 1 → 11; 0, 5 → 5).
    * Negatives: glue the sizes; the result is negative when exactly one of the two is negative (−4, 7 → −47; −4, −7 → 47).
    */
-  static combine(a: number, b: number): number {
-    const m = Number(`${Math.abs(a)}${Math.abs(b)}`);
-    return (a < 0) !== (b < 0) ? -m : m;
-  }
+  static combine(a: number, b: number): number { return TM.combine(a, b); }
   static symbol(type: BType, mode = 0): string {
     switch (type) {
       case 'adder': return '+';
       case 'multiplier': return '×';
       case 'subtractor': return '−';
-      case 'divider': return mode === 1 ? '÷↑' : '÷↓';
+      case 'exponent': return '^';
       case 'combine': return '‖';
-      case 'square': return '²';
-      case 'cube': return '³';
+      case 'factorial': return '!';
       case 'negate': return '−';
       case 'root': return '√';
       case 'mirror': return '↔';
@@ -987,7 +981,7 @@ export class World {
     let ok = false;
     switch (b.type) {
       case 'belt': ok = from(b.inDir); break;
-      case 'splitter': case 'square': case 'cube': case 'negate': case 'root': case 'mirror': case 'incdec': case 'repeater': ok = from(opposite(b.dir)); break;
+      case 'splitter': case 'factorial': case 'negate': case 'root': case 'mirror': case 'incdec': case 'repeater': ok = from(opposite(b.dir)); break;
       case 'wormout': {
         // fed through its entrance: whatever pushes into the entrance's back
         const e = this.wormEntranceOf(b);
@@ -999,7 +993,7 @@ export class World {
         ok = slots.length >= 2 && slots.every((d) => from(d));
         break;
       }
-      case 'multiplier': case 'subtractor': case 'divider': case 'combine': {
+      case 'multiplier': case 'subtractor': case 'combine': case 'exponent': {
         const a = from(leftOf(b.dir)); const c = from(rightOf(b.dir));
         ok = a && c;
         break;

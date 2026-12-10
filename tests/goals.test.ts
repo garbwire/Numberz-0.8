@@ -17,11 +17,11 @@ const get = (stage: number, tier: number) => {
   return made.get(k)!;
 };
 
-describe('story goals vs the 0.5 tool lineup', () => {
-  it('tool tiers: T0 = Adder; T1 adds Multiplier, Splitter, Subtractor, Divider; T2 adds Sum, Wormhole (0.9: replaces Merger + Router), Repeater, Combine', () => {
-    expect(TIER_TOOLS[1]).toEqual(['adder', 'multiplier', 'splitter', 'subtractor', 'divider']);
+describe('story goals vs the 1.1 tool lineup', () => {
+  it('tool tiers: T0 = Adder; T1 adds Multiplier, Splitter, Subtractor, Factorial (1.1: replaces Divide); T2 adds Sum, Wormhole, Repeater, Combine; T3 Exponent (1.1: replaces Square + Cube)', () => {
+    expect(TIER_TOOLS[1]).toEqual(['adder', 'multiplier', 'splitter', 'subtractor', 'factorial']);
     expect(TIER_TOOLS[2].slice(5)).toEqual(['root', 'wormhole', 'repeater', 'combine']);
-    expect(TIER_TOOLS[3].slice(9)).toEqual(['mirror', 'incdec', 'negate', 'square', 'cube']);
+    expect(TIER_TOOLS[3].slice(9)).toEqual(['mirror', 'incdec', 'negate', 'exponent']);
   });
 
   it('stage 1 goals need only the Adder (2–3 inputs); stage 2 goals tier-1 tools; stage 3 goals tier-1 tools (negatives: the Subtractor from 16)', () => {
@@ -47,14 +47,14 @@ describe('story goals vs the 0.5 tool lineup', () => {
   });
 });
 
-// GOAL_REPORT=path npx vitest run tests/goals.test.ts  → writes the readable goal-check report (goal-check-v10.txt)
+// GOAL_REPORT=path npx vitest run tests/goals.test.ts  → writes the readable goal-check report (goal-check-v11.txt)
 const REPORT: string | undefined = (globalThis as any).process?.env?.GOAL_REPORT;
 describe.skipIf(!REPORT)('goal-check report', () => {
   it('writes the report', async () => {
     const fsMod = 'node:fs';
     const { writeFileSync } = await import(/* @vite-ignore */ fsMod);
     const { lowestTier, lowestTierFor } = await import('./goalcheck');
-    const lines: string[] = ['Numberz 1.0 goal check (T0 = Add only; T1 = + tier-1 tools; T2 = + tier-2 tools incl. Sum; T3 = all). Up to 4 machines, story cap 99.'];
+    const lines: string[] = ['Numberz 1.1 goal check (T0 = Add only; T1 = + tier-1 tools; T2 = + tier-2 tools incl. Sum; T3 = all). Up to 4 machines, story cap 99.'];
     for (const st of STAGES) {
       lines.push(`STAGE ${st.stage} (intended tools for goals: T${Math.min(st.stage - 1, 1)})`);
       for (const g of st.goals) { const r = lowestTier(st.stage, g); lines.push(`  goal ${g}: ${r ? `T${r.tier} ${r.steps} steps: ${r.how}` : 'UNREACHABLE'}`); }
@@ -64,6 +64,35 @@ describe.skipIf(!REPORT)('goal-check report', () => {
     for (const s of progression()) {
       lines.push(`STAGE ${s.stage}: unlocked ${s.unlocked.map((u) => `${u.corner} ${u.tier} (${u.target} via ${u.how})`).join('; ') || 'nothing new'}`);
       for (const g of s.goals) lines.push(`  goal ${g.goal}: ${g.ok ? `${g.steps} steps: ${g.how}` : 'UNREACHABLE'}`);
+    }
+    // 1.1: sandbox goals, checked against the game's own math (World.compute with the board's cap), up to two machine
+    // layers of + × − like the generator promises, for many seeds and every mode (incl. negatives ON = negative glitches)
+    lines.push('', 'Sandbox goal check (1.1): every goal of a NEW sandbox made from its glitches with up to 2 layers of + × − (handicaps respected), game math, board cap.');
+    const { DEFAULT_SANDBOX, capFor } = await import('../src/game/board');
+    const modes: [string, Record<string, unknown>][] = [['99', {}], ['99 negatives', { negatives: true }], ['999', { big: true }], ['999 negatives', { big: true, negatives: true }],
+      ['9999', { extreme: true }], ['9999 negatives', { extreme: true, negatives: true }], ['99 negatives, no Multiply', { negatives: true, disabled: ['multiplier'] }],
+      ['9999 negatives, no Add', { extreme: true, negatives: true, disabled: ['adder'] }]];
+    for (const [name, extra] of modes) {
+      let boards = 0, goals = 0, bad = 0, negWells = 0, maxGoal = 0;
+      for (let k = 0; k < 60; k++) {
+        const seed = 7919 * (k + 1);
+        const cfg = { ...DEFAULT_SANDBOX, hub: 3 + (k % 6), wells: 8 + (k % 33), ...extra } as typeof DEFAULT_SANDBOX;
+        const w = new World(seed); w.setupSandbox(cfg);
+        const wells = [...w.buildings].filter((b) => b.type === 'well').map((b) => b.value);
+        negWells += wells.filter((v) => v < 0).length;
+        let layer = new Set(wells); const made = new Set<number>();
+        for (let d = 0; d < 2; d++) {
+          const next = new Set(layer);
+          for (const x of layer) for (const y of layer) for (const t of ['adder', 'multiplier', 'subtractor'] as const) {
+            if (cfg.disabled.includes(t)) continue;
+            const r = World.compute(t, 0, x, y, null, capFor(cfg)); if (r) { next.add(r.r); made.add(r.r); }
+          }
+          layer = next;
+        }
+        boards++;
+        for (const g of w.goals) { goals++; maxGoal = Math.max(maxGoal, Math.abs(g)); if (!made.has(g)) { bad++; lines.push(`  UNREACHABLE: ${name} seed ${seed} goal ${g}`); } }
+      }
+      lines.push(`  ${name}: ${boards} boards, ${goals} goals, ${bad} unreachable, ${negWells} negative glitches in total, biggest |goal| ${maxGoal}`);
     }
     writeFileSync(REPORT, lines.join('\n') + '\n');
   }, 120000);

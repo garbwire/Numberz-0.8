@@ -57,7 +57,7 @@ describe('1.0 saves write v9; v8 still loads', () => {
   it('a new save is version 9', () => {
     const w = new World(99);
     const d = JSON.parse(JSON.stringify(serialize(w, new Camera())));
-    expect(d.version).toBe(9);
+    expect(d.version).toBe(10); // 1.1 writes v10 (v9 still loads)
   });
   it('a v8 story save still loads (wells, tools, camera)', () => {
     const w = new World(4242);

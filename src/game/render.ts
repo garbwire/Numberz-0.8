@@ -11,7 +11,8 @@ import type { Building, ToolId } from './types';
 import { CORNER_SHORT, ONE_IN, STAGE_HOLD, TICK_HZ, TOOL_INFO, TWO_IN, UPGRADES, World, isMachine, tierLabel } from './world';
 
 /** A number as text, with a real minus sign. */
-export const fmt = (n: number) => (n < 0 ? `−${-n}` : String(n));
+/** A number as the game writes it (a real minus sign). Results far past every cap (e.g. 99!) read HUGE instead of 9.3e+155. */
+export const fmt = (n: number) => (Math.abs(n) >= 1e15 || !Number.isFinite(n) ? `${n < 0 ? '−' : ''}HUGE` : n < 0 ? `−${-n}` : String(n));
 
 export interface ViewState {
   tool: ToolId | null;
@@ -21,7 +22,7 @@ export interface ViewState {
   previews: boolean;
   time: number; // seconds, for animation
   alpha: number; // 0..1 between sim ticks
-  placeMode?: Record<string, number>; // mode of the next Subtractor / Divider to place
+  placeMode?: Record<string, number>; // mode of the next Subtractor / Combine / Exponent / +1−1 to place
   ui?: number;                        // UI scale setting (1 / 1.25 / 1.5): board labels grow with it
   selected?: Building | null;         // the machine picked with a left click (R rotates it)
   hl?: Highlight | null;              // what the current tip points at (pulsing highlight)
@@ -38,7 +39,7 @@ const MIN_LABEL = 10;
 
 const GREEN = '#00ff66';
 const TRACE = '#19e070';
-/** v0.8: glitch tiles are white (Chris: they should stand out from the streams). */
+/** v0.8: glitch tiles are white (approved: they should stand out from the streams). */
 export const GLITCH_WHITE = '#ffffff';
 /** v0.9: wormholes (entrance and exit) are violet. */
 export const WORM_COLOR = '#c77dff';
@@ -125,9 +126,9 @@ export function render(g: CanvasRenderingContext2D, cam: Camera, w: World, v: Vi
   }
 
   // ---- machine previews (always-on labels: "a + b = r", with a MAX flash)
-  // Subtractor / Combine / Divider always show their live equation (with A / B letters while empty), so the order is clear
+  // Subtractor / Combine / Exponent always show their live equation (with A / B letters while empty), so the order is clear
   if (s >= 26) for (const b of vis) if (isMachine(b.type)) {
-    const always = b.type === 'subtractor' || b.type === 'combine' || b.type === 'divider';
+    const always = b.type === 'subtractor' || b.type === 'combine' || b.type === 'exponent';
     if (v.previews || always) drawPreview(g, cam, w, b, always);
   }
 
@@ -338,8 +339,8 @@ function drawTraces(g: CanvasRenderingContext2D, cam: Camera, w: World, vis: Bui
 
 // =================================================================== components
 const TYPE_COLOR: Record<string, string> = {
-  well: '#00ff66', adder: '#5dffa0', multiplier: '#62e6ff', subtractor: '#ffd84a', divider: '#ff9f5a', combine: '#b9a7ff',
-  square: '#c58bff', cube: '#ff7ad9', negate: '#ff5c8a', root: '#a6ff4d', mirror: '#4dd2ff', incdec: '#ffe066',
+  well: '#00ff66', adder: '#5dffa0', multiplier: '#62e6ff', subtractor: '#ffd84a', factorial: '#ff9f5a', combine: '#b9a7ff',
+  exponent: '#c58bff', negate: '#ff5c8a', root: '#a6ff4d', mirror: '#4dd2ff', incdec: '#ffe066',
   repeater: '#fff27a', splitter: '#9dffc9', wormin: WORM_COLOR, wormout: WORM_COLOR,
 };
 
@@ -449,7 +450,7 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       for (const d of b.outs) arrowOut(d, vcol);
       break;
     }
-    case 'adder': case 'multiplier': case 'subtractor': case 'divider': case 'combine': {
+    case 'adder': case 'multiplier': case 'subtractor': case 'combine': case 'exponent': {
       const A = leftOf(f), B = rightOf(f), bk = opposite(f);
       const three = b.type === 'adder';
       const mode = w.modeOf(b);
@@ -459,11 +460,11 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       body(0.08, 0.8);
       g.fillStyle = hexA(col, 0.6);
       g.beginPath(); g.arc(cx - half + s * 0.09, cy - half + s * 0.09, s * 0.025, 0, 7); g.fill();
-      const sym = b.type === 'adder' ? '+' : b.type === 'multiplier' ? '×' : b.type === 'subtractor' ? '−' : b.type === 'divider' ? '÷' : '‖';
+      const sym = b.type === 'adder' ? '+' : b.type === 'multiplier' ? '×' : b.type === 'subtractor' ? '−' : b.type === 'exponent' ? '^' : '‖';
       text(sym, cx, cy + s * 0.02, s * 0.42, b.blocked ? '#ff5c6c' : col);
-      // mode tag under the symbol: the working order (A−B / B−A, A‖B / B‖A) or the divider's rounding
+      // mode tag under the symbol: the working order (A−B / B−A, A‖B / B‖A, A^B / B^A)
       if (s >= 26 && ordered) {
-        const tag = b.type === 'subtractor' ? (mode ? 'B−A' : 'A−B') : b.type === 'combine' ? (mode ? 'B‖A' : 'A‖B') : (mode ? '↑' : '↓');
+        const tag = b.type === 'subtractor' ? (mode ? 'B−A' : 'A−B') : b.type === 'combine' ? (mode ? 'B‖A' : 'A‖B') : (mode ? 'B^A' : 'A^B');
         text(tag, cx, cy + s * 0.25, s * 0.085, hexA(mode ? '#ffad2e' : col, 0.9));
       }
       const pinLabel = (d: Dir, label: string, val: number | null, pc: string) => {
@@ -478,12 +479,12 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       if (three) pinLabel(bk, 'C', b.c, col);
       if (b.out !== null) text(fmt(b.out), cx + fx * s * 0.24, cy + fy * s * 0.24, s * 0.15, colorFor(b.out));
       if (b.blocked) {
-        // the divider was asked to divide by 0: red frame + label, it holds until an input changes
+        // no answer for what it holds (v1.1: an Exponent with a negative power): red frame + label, it waits until an input changes
         g.strokeStyle = '#ff5c6c'; g.lineWidth = Math.max(1, s * 0.04);
         g.setLineDash([s * 0.06, s * 0.05]);
         g.beginPath(); g.roundRect(cx - half, cy - half, half * 2, half * 2, s * 0.08); g.stroke();
         g.setLineDash([]);
-        if (s >= 22) text('B=0', cx + DX[bk] * s * 0.62, cy + DY[bk] * s * 0.62, Math.max(9, s * 0.14), '#ff5c6c');
+        if (s >= 22) text(mode ? 'A<0' : 'B<0', cx + DX[bk] * s * 0.62, cy + DY[bk] * s * 0.62, Math.max(9, s * 0.14), '#ff5c6c');
       } else if (b.a !== null && b.b !== null && b.out === null) {
         const k = Math.min(1, b.timer / w.craftTime);
         const bx = cx + DX[bk] * s * 0.28, by = cy + DY[bk] * s * 0.28;
@@ -494,7 +495,7 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       arrowOut(f, col);
       break;
     }
-    case 'square': case 'cube': case 'negate': case 'root': case 'mirror': case 'incdec': {
+    case 'factorial': case 'negate': case 'root': case 'mirror': case 'incdec': {
       const bk = opposite(f);
       lead(bk, col); lead(f, col);
       g.beginPath();
@@ -502,10 +503,18 @@ export function drawComponent(g: CanvasRenderingContext2D, cam: Camera, w: World
       g.fillStyle = CHIP_FILL; g.fill();
       g.strokeStyle = hexA(col, 0.8); g.lineWidth = Math.max(1, s * 0.035); g.stroke();
       const mode = w.modeOf(b);
-      const label = b.type === 'square' ? 'x²' : b.type === 'cube' ? 'x³' : b.type === 'negate' ? '−x' : b.type === 'root' ? '√' : b.type === 'mirror' ? '↔' : mode ? '−1' : '+1';
+      const label = b.type === 'factorial' ? 'n!' : b.type === 'negate' ? '−x' : b.type === 'root' ? '√' : b.type === 'mirror' ? '↔' : mode ? '−1' : '+1';
       text(label, cx, cy + s * 0.01, s * (b.type === 'root' || b.type === 'mirror' ? 0.34 : 0.27), col);
       if (b.a !== null) text(fmt(b.a), cx + DX[bk] * s * 0.22, cy + DY[bk] * s * 0.22, s * 0.13, colorFor(b.a));
       if (b.out !== null) text(fmt(b.out), cx + fx * s * 0.22, cy + fy * s * 0.22, s * 0.13, colorFor(b.out));
+      if (b.blocked) {
+        // v1.1: a Factorial holding a negative number has no answer: red frame + label, it waits
+        g.strokeStyle = '#ff5c6c'; g.lineWidth = Math.max(1, s * 0.04);
+        g.setLineDash([s * 0.06, s * 0.05]);
+        g.beginPath(); g.roundRect(cx - s * 0.32, cy - s * 0.32, s * 0.64, s * 0.64, s * 0.2); g.stroke();
+        g.setLineDash([]);
+        if (s >= 22) text('n<0', cx + DX[bk] * s * 0.62, cy + DY[bk] * s * 0.62, Math.max(9, s * 0.14), '#ff5c6c');
+      }
       arrowOut(f, col);
       break;
     }
@@ -597,27 +606,27 @@ export function equationParts(type: Building['type'], mode: number, a: number | 
   const OP = '#9dffc9';
   const parts: [string, string][] = [];
   const num = (n: number | null, letter: string, col: string): [string, string] => (n === null ? [letter, col] : [fmt(n), colorFor(n)]);
-  const flip = (type === 'subtractor' || type === 'combine') && mode === 1;
+  const flip = (type === 'subtractor' || type === 'combine' || type === 'exponent') && mode === 1;
   const first = flip ? num(b, 'B', PIN_B) : num(a, 'A', PIN_A);
   const second = flip ? num(a, 'A', PIN_A) : num(b, 'B', PIN_B);
   const x = num(a, 'x', OP);
   let full: boolean;
   switch (type) {
-    case 'square': case 'cube': parts.push(x, [type === 'square' ? '²' : '³', OP]); full = a !== null; break;
+    case 'factorial': parts.push(x, ['!', OP]); full = a !== null; break;
     case 'negate': parts.push(['−(', OP], x, [')', OP]); full = a !== null; break;
     case 'root': parts.push(['√(', OP], x, [')', OP]); full = a !== null; break;
     case 'mirror': parts.push(['↔(', OP], x, [')', OP]); full = a !== null; break;
     case 'incdec': parts.push(x, [mode === 1 ? ' − 1' : ' + 1', OP]); full = a !== null; break;
     case 'repeater': parts.push(x, [' ×2 ⚡', '#fff27a']); full = false; break;
     default:
-      parts.push(first, [` ${type === 'adder' ? '+' : type === 'multiplier' ? '×' : type === 'subtractor' ? '−' : type === 'divider' ? '÷' : '‖'} `, OP], second);
+      parts.push(first, [` ${type === 'adder' ? '+' : type === 'multiplier' ? '×' : type === 'subtractor' ? '−' : type === 'exponent' ? '^' : '‖'} `, OP], second);
       if (three) parts.push([' + ', OP], num(c, 'C', OP));
-      if (type === 'divider') parts.push([mode === 1 ? ' ↑' : ' ↓', '#ffad2e']);
       full = a !== null && b !== null && (!three || c !== null);
   }
   const pv = full ? World.compute(type, mode, a!, b, three ? c : null, cap) : null;
   if (pv) parts.push([pv.clamped || type === 'combine' ? ' → ' : ' = ', pv.clamped ? '#ffad2e' : OP], [fmt(pv.r), colorFor(pv.r)]);
-  else if (full && type === 'divider') parts.push(['  B = 0', '#ff5c6c']);
+  else if (full && type === 'exponent') parts.push(['  POWER < 0: WAITS', '#ff5c6c']);
+  else if (full && type === 'factorial') parts.push(['  n < 0: WAITS', '#ff5c6c']);
   return { parts, full, pv };
 }
 
@@ -682,7 +691,7 @@ function drawPreview(g: CanvasRenderingContext2D, cam: Camera, w: World, b: Buil
 // =================================================================== CPU hub
 export const TIER_SHORT: Record<string, string> = {
   multiplier: 'MULT', root: 'SUM', mirror: 'MIRROR', splitter: 'SPLIT', wormhole: 'WORM', incdec: '±1',
-  subtractor: 'SUB', repeater: 'REP', negate: 'NEG', divider: 'DIV', combine: 'COMB', square: 'x² x³',
+  subtractor: 'SUB', repeater: 'REP', negate: 'NEG', factorial: 'n!', combine: 'COMB', exponent: 'A^B',
 };
 export const STATE_COLOR = { live: '#00ff66', build: '#ffad2e', broken: '#ff5c6c', locked: '#2f4a3a' } as const;
 const CYAN = '#40f7ff';

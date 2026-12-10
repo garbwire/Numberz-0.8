@@ -9,7 +9,7 @@ import { DrawOut, digitCells, planAll } from '../src/game/drawout';
 import { Input, lockSentence, type InputHooks } from '../src/game/input';
 import { Camera } from '../src/game/camera';
 import { checkPassword, grantAccess, hasAccess, ACCESS_KEY } from '../src/game/access';
-import { evaluate, tripleTap } from '../src/game/calc';
+import { evaluate } from '../src/game/calc';
 import { deserialize, serialize } from '../src/game/save';
 import { DEFAULT_SETTINGS } from '../src/game/settings';
 import { path, run } from './helpers';
@@ -186,12 +186,6 @@ describe('password, calculator, tooltips, panels', () => {
     expect(evaluate('alert(1)')).toBeNull();
     expect(evaluate('0.1+0.2')).toBe(0.3);
   });
-  it('= pressed three times within a second opens it (two zoom steps undone); slower presses just zoom', () => {
-    const times: number[] = [];
-    expect(tripleTap(times, 0)).toBe(false); expect(tripleTap(times, 300)).toBe(false); expect(tripleTap(times, 700)).toBe(true);
-    const slow: number[] = [];
-    expect([0, 800, 1600, 2400].map((t) => tripleTap(slow, t))).toEqual([false, false, false, false]);
-  });
   it('tool descriptions are one short line; locked tools say what to feed where', () => {
     for (const t of TOOL_ORDER) {
       expect(TOOL_INFO[t].desc.length, t).toBeLessThanOrEqual(60);
@@ -223,17 +217,15 @@ describe('= = = in the game: hotkey wiring', () => {
     const press = (key: string) => (input as unknown as { key(e: unknown): void }).key({ key, target: {}, preventDefault: () => {} });
     return { cam, calls, press, input };
   }
-  it('three quick = open the calculator and leave the zoom as it was; it picks no tool', () => {
+  it('1.1: = only zooms now; three quick = no longer open the calculator (the Konami code does, see v11) and the zoom is kept', () => {
     let now = 1000;
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     const { cam, calls, press, input } = rig();
     const s0 = cam.scale;
-    press('='); now += 200; press('='); expect(cam.scale).toBeGreaterThan(s0); now += 200; press('=');
-    expect(calls).toEqual(['calc']);
-    expect(cam.scale).toBe(s0);
+    press('='); now += 200; press('='); now += 200; press('=');
+    expect(calls).toEqual([]);
+    expect(cam.scale).toBeGreaterThan(s0 * 1.7); // three zoom steps, no snap back
     expect(input.tool).toBeNull();
-    now += 5000; press('='); now += 1500; press('='); now += 1500; press('=');
-    expect(calls).toEqual(['calc']);
   });
 });
 

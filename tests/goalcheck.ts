@@ -1,5 +1,5 @@
 /**
- * Story goal check (v0.5). Plays the tool progression the way a player could:
+ * Story goal check (v0.5; v1.1 tool lineup: Exponent and Factorial instead of Square, Cube and Divide). Plays the tool progression the way a player could:
  * start with the Adder (S1L1's raw 0 turns the corners on), and whenever a corner's next target can be made
  * from the stage wells with the tools open so far, unlock that tier (tiers in order, carried between stages).
  * Then every goal is checked against the stage wells and the tools open by the END of that stage.
@@ -36,8 +36,8 @@ export function closure(wells: number[], outputs: number, tools: Set<string>): M
   const offer = (w: Way) => { if (w.steps <= MAX_STEPS && fits(w.leaves) && better(w, made.get(w.v))) { made.set(w.v, w); return true; } return false; };
   const all = () => [...raw.values(), ...made.values()];
   const p = (w: Way) => (w.steps > 0 && /[^0-9-]/.test(w.expr) ? `(${w.expr})` : w.expr);
-  const two: [BType, number, string][] = [['adder', 0, '+'], ['multiplier', 0, '×'], ['subtractor', 0, '−'], ['divider', 0, '÷↓'], ['divider', 1, '÷↑'], ['combine', 0, '‖']];
-  const one: [BType, number, string][] = [['root', 0, 'root'], ['mirror', 0, 'mirror'], ['incdec', 0, '+1'], ['incdec', 1, '−1'], ['square', 0, '²'], ['cube', 0, '³'], ['negate', 0, 'neg']];
+  const two: [BType, number, string][] = [['adder', 0, '+'], ['multiplier', 0, '×'], ['subtractor', 0, '−'], ['combine', 0, '‖'], ['exponent', 0, '^']];
+  const one: [BType, number, string][] = [['root', 0, 'root'], ['mirror', 0, 'mirror'], ['incdec', 0, '+1'], ['incdec', 1, '−1'], ['factorial', 0, 'fact'], ['negate', 0, 'neg']];
   for (let round = 0; round < MAX_STEPS; round++) {
     let changed = false;
     const ways = all();
@@ -72,7 +72,7 @@ export interface StageReport {
   goals: { goal: number; ok: boolean; steps: number; how: string; uses: string[] }[];
 }
 
-const TOOL_OF_SYM: [RegExp, string][] = [[/ \+ /, 'adder'], [/×/, 'multiplier'], [/ − /, 'subtractor'], [/÷/, 'divider'], [/‖/, 'combine'], [/root\(/, 'root'], [/mirror/, 'mirror'], [/[+−]1\(/, 'incdec'], [/²/, 'square'], [/³/, 'cube'], [/neg/, 'negate']];
+const TOOL_OF_SYM: [RegExp, string][] = [[/ \+ /, 'adder'], [/×/, 'multiplier'], [/ − /, 'subtractor'], [/‖/, 'combine'], [/\^/, 'exponent'], [/fact\(/, 'factorial'], [/root\(/, 'root'], [/mirror/, 'mirror'], [/[+−]1\(/, 'incdec'], [/neg/, 'negate']];
 
 export function progression(): StageReport[] {
   const tools = new Set<string>(['adder']);
