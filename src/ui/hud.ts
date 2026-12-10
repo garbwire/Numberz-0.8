@@ -17,8 +17,13 @@ import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, capFor, type SandboxConfig } from 
 import { STATE_COLOR, fmt } from '../game/render';
 import { lockSentence, lockText } from '../game/input';
 import { makeWordmark, GLYPHS } from './wordmark';
-import { Rain } from '../game/rain';
+import { splashLayout, type Rect } from './splashlayout';
 import { fmtTime, type BestResult, type LevelScore } from '../game/score';
+
+/** 1.1.1 title-screen background (public/splash/): WebM first, then MP4, plus a light poster. */
+export const SPLASH_POSTER = '/splash/splash-poster.webp';
+export const SPLASH_WEBM = '/splash/splash.webm';
+export const SPLASH_MP4 = '/splash/splash.mp4';
 
 export interface HudActions {
   selectTool(t: ToolId | null): void;
@@ -131,7 +136,7 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.1'));
+    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.1.1'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
@@ -772,7 +777,7 @@ export class Hud {
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">Math Matrix // BUILD 1.1</div>
+        <div class="logosub">Math Matrix // BUILD 1.1.1</div>
         ${locked ? `<form class="menu gate" autocomplete="off">
           <div class="gtitle">ENTER PASSWORD</div>
           <input class="pw" type="password" aria-label="Password" spellcheck="false">
@@ -790,21 +795,8 @@ export class Hud {
       </div>
       <a class="privlink" href="/privacy" target="_blank" rel="noopener">PRIVACY</a>`;
     el.querySelector('.logo')!.appendChild(makeLedLogo());
-    // its own Matrix rain behind the menu
-    const rc = document.createElement('canvas');
-    rc.className = 'splashrain';
-    el.prepend(rc);
-    const rain = new Rain(rc);
-    rain.resize(window.innerWidth, window.innerHeight);
-    let last = performance.now();
-    const rs = { ...this.settings, rain: 'on' as const, rainSpeed: 0.8, rainDensity: 0.75 };
-    const loop = (t: number) => {
-      if (this.splashEl !== el) return;
-      rain.update(Math.min(0.1, (t - last) / 1000), rs);
-      last = t;
-      requestAnimationFrame(loop);
-    };
-    requestAnimationFrame(loop);
+    // 1.1.1: the looping cat / matrix-rain video behind the menu (replaces the old title-screen rain canvas)
+    this.attachSplashVideo(el);
     const gate = el.querySelector<HTMLFormElement>('.gate');
     if (gate) {
       const pw = gate.querySelector<HTMLInputElement>('.pw')!;
@@ -835,7 +827,102 @@ export class Hud {
     this.root.appendChild(el);
     this.splashEl = el;
   }
-  hideSplash() { this.splashEl?.remove(); this.splashEl = null; }
+  hideSplash() {
+    // 1.1.1: stop and unload the title video so it uses no CPU / GPU during play
+    const v = this.splashEl?.querySelector<HTMLVideoElement>('video.splashvideo');
+    if (v) { v.pause(); v.querySelectorAll('source').forEach((src) => src.remove()); v.removeAttribute('src'); v.load(); }
+    this.splashLayoutOff?.(); this.splashLayoutOff = null;
+    this.splashEl?.remove(); this.splashEl = null;
+  }
+
+  /**
+   * 1.1.1: looping background video on the title screen only. The <video> (and so the download) is created here, when
+   * the title screen opens. Muted + playsinline lets browsers autoplay it. With reduced motion asked for, only the
+   * poster shows. If the video can't load or autoplay is blocked, the poster (a CSS background too) stays visible.
+   */
+  private attachSplashVideo(el: HTMLElement) {
+    const v = document.createElement('video');
+    v.className = 'splashvideo';
+    v.muted = true; v.defaultMuted = true; v.loop = true; v.playsInline = true;
+    v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('aria-hidden', 'true');
+    v.disablePictureInPicture = true; v.tabIndex = -1;
+    v.poster = SPLASH_POSTER;
+    v.preload = 'auto';
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const apply = () => {
+      const still = !!reduce?.matches;
+      el.classList.toggle('stillbg', still);
+      if (still) {
+        v.pause(); v.autoplay = false;
+        v.querySelectorAll('source').forEach((src) => src.remove());
+        v.load();
+      } else if (!v.querySelector('source')) {
+        for (const [src, type] of [[SPLASH_WEBM, 'video/webm'], [SPLASH_MP4, 'video/mp4']]) {
+          const s = document.createElement('source'); s.src = src; s.type = type; v.appendChild(s);
+        }
+        v.autoplay = true;
+        v.load();
+        v.play().catch(() => { /* autoplay blocked: the poster stays */ });
+      }
+    };
+    // a <source> that fails fires "error" on the source; only when no source is left does the <video> itself fail
+    v.addEventListener('error', (e) => { if (e.target === v) el.classList.add('videofailed'); }, true);
+    el.prepend(v);
+    const scrim = document.createElement('div'); scrim.className = 'splashscrim';
+    v.after(scrim);
+    reduce?.addEventListener?.('change', () => { if (this.splashEl === el) apply(); });
+    apply();
+    // 1.1.1c: keep the centred logo clear of the cat's face (video position, logo size, column shift)
+    const relayout = () => { if (this.splashEl === el) layoutSplash(el); };
+    this.splashLayoutOff?.();
+    window.addEventListener('resize', relayout);
+    this.splashLayoutOff = () => window.removeEventListener('resize', relayout);
+    requestAnimationFrame(relayout);
+  }
+  private splashLayoutOff: (() => void) | null = null;
+}
+
+/**
+ * v1.1.1c: measure the natural (untransformed) logo / column / menu rectangles of the title screen and apply the
+ * layout from splashlayout.ts through CSS variables. The logo + menu stay horizontally centred.
+ */
+function layoutSplash(el: HTMLElement) {
+  const box = el.querySelector<HTMLElement>('.splashbox');
+  const logo = el.querySelector<HTMLCanvasElement>('.logo canvas');
+  if (!box || !logo) return;
+  const menus = [...box.querySelectorAll<HTMLElement>('.menu')].filter((m) => m.style.display !== 'none');
+  const menu = menus[0] ?? box;
+  // read the natural layout: temporarily drop our transforms
+  const saved = ['--shift-y', '--logo-k', '--box-k'].map((k) => [k, el.style.getPropertyValue(k)] as const);
+  el.style.setProperty('--shift-y', '0px'); el.style.setProperty('--logo-k', '1'); el.style.setProperty('--box-k', '1');
+  const ui = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui')) || 1;
+  const r = (e: Element): Rect => { const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; };
+  const column = r(box), menuR = r(menu), cb = r(logo);
+  // lit dots inside the logo canvas (skip the transparent padding)
+  let lit = cb;
+  try {
+    const g = logo.getContext('2d')!;
+    const d = g.getImageData(0, 0, logo.width, logo.height).data;
+    let minx = Infinity, maxx = -1, miny = Infinity, maxy = -1;
+    for (let y = 0; y < logo.height; y++) for (let x = 0; x < logo.width; x++) {
+      const i = (y * logo.width + x) * 4;
+      if (d[i + 1] > 150 && d[i] < 120) { if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y; }
+    }
+    if (maxx >= 0) {
+      const k = logo.width / (cb.right - cb.left);
+      lit = { left: cb.left + minx / k, top: cb.top + miny / k, right: cb.left + (maxx + 1) / k, bottom: cb.top + (maxy + 1) / k };
+    }
+  } catch { /* canvas unreadable: use the whole canvas */ }
+  void ui;
+  const vw = el.clientWidth || window.innerWidth, vh = el.clientHeight || window.innerHeight;
+  const L = splashLayout(vw, vh, { logo: lit, column, menu: menuR });
+  for (const [k, v] of saved) if (v) el.style.setProperty(k, v);
+  el.style.setProperty('--spx', L.px.toFixed(4));
+  el.style.setProperty('--spy', L.py.toFixed(4));
+  el.style.setProperty('--logo-k', L.logoK.toFixed(4));
+  el.style.setProperty('--shift-y', `${L.shiftY.toFixed(1)}px`);
+  el.style.setProperty('--box-k', L.boxK.toFixed(4));
+  el.dataset.splashLayout = JSON.stringify({ px: +L.px.toFixed(3), py: +L.py.toFixed(3), logoK: +L.logoK.toFixed(3), shiftY: +L.shiftY.toFixed(1), boxK: +L.boxK.toFixed(3) });
 }
 
 /** The NUMBERZ logo as green LED dots on black (matches refs/logo-ref.png):

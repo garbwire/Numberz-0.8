@@ -337,13 +337,31 @@ await page.keyboard.press('Enter');
 await page.waitForTimeout(400);
 const access = await N(() => localStorage.getItem('numberz.access.v1'));
 check('"Sunday" (spaces ignored) opens the menu and is remembered on this device', access === 'ok', String(access));
-const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.1'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
-check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.1", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
+const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.1.1'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
+check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.1.1", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
 check('1.0: main menu buttons are all the same width and height', splash.sizes.length >= 3 && splash.sizes.every((b) => b.w === splash.sizes[0].w && b.h === splash.sizes[0].h && b.w >= 300 && b.h >= 60), JSON.stringify(splash.sizes));
 await shot('r11-n02-splash-menu.png');
+// ---------------------------------------------------------------- 1.1.1: looping background video on the title screen
+const vidInfo = () => N(() => {
+  const v = document.querySelector('video.splashvideo');
+  return { videos: document.querySelectorAll('video').length, paused: v ? v.paused : null, t: v ? +v.currentTime.toFixed(2) : null,
+    src: v ? (v.currentSrc || '').split('/').pop() : null, sources: v ? [...v.querySelectorAll('source')].map((s) => s.getAttribute('src')) : [],
+    poster: v ? v.poster.split('/').pop() : null, muted: v?.muted ?? null, loop: v?.loop ?? null, inline: v?.hasAttribute('playsinline') ?? null,
+    fit: v ? getComputedStyle(v).objectFit : null, rain: !!document.querySelector('.splashrain') };
+});
+const v1 = await vidInfo(); await page.waitForTimeout(400); const v2 = await vidInfo();
+check('1.1.1: title screen plays the looping muted background video (WebM first, then MP4; poster set; cover)',
+  v1.videos === 1 && !v1.paused && v2.t !== v1.t && v1.muted && v1.loop && v1.inline && v1.fit === 'cover' && !v1.rain
+  && v1.sources.join() === '/splash/splash.webm,/splash/splash.mp4' && v1.poster === 'splash-poster.webp', JSON.stringify({ v1, v2t: v2.t }));
+for (const [w, h, name] of [[1920, 1080, 'r111-title-splash.png'], [1280, 800, 'r111-title-splash-narrow.png']]) {
+  await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(500); await shot(name);
+}
+await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(300);
 await page.click('.splash .story');   // the first click also starts the sound
 await page.waitForTimeout(700);
 let s = await state();
+const vPlay = await vidInfo();
+check('1.1.1: after STORY the title video is gone (paused + unloaded), no <video> left during play', vPlay.videos === 0, JSON.stringify(vPlay));
 const audio = await N(() => ({ st: window.__numberz.audio.ctx?.state ?? 'none' }));
 check('sound starts on the first click (Web Audio running)', audio.st === 'running', audio.st);
 const snd0 = await N(() => [...window.__numberz.audio.played]);
@@ -1094,6 +1112,9 @@ await page.waitForTimeout(200);
 await page.click('.panel.settings .mode');
 await page.waitForSelector('.splash');
 check('Settings → MAIN MENU opens the title screen', await N(() => window.__numberz.hud.splashOpen));
+await page.waitForTimeout(800);
+const vBack = await vidInfo();
+check('1.1.1: back on the title screen (Settings → MAIN MENU) the background video plays again', vBack.videos === 1 && vBack.paused === false, JSON.stringify(vBack));
 await page.click('.splash .sandbox');
 await page.waitForSelector('.panel.sandbox');
 const maxBtns = await N(() => [...document.querySelectorAll('.panel.sandbox .seg.big button')].map((b) => b.textContent));

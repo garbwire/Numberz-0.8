@@ -339,7 +339,7 @@ describe('1.1 privacy page', () => {
 });
 
 describe('1.1 version and privacy of the source', () => {
-  it('version 1.1.0', () => { expect(pkg.version).toBe('1.1.0'); });
+  it('version 1.1.1', () => { expect(pkg.version).toBe('1.1.1'); });
   it('no personal names anywhere in the shipped source, data or public files', async () => {
     const fs = await node('node:fs');
     const pathM = await node('node:path');

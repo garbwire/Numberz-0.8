@@ -1,4 +1,4 @@
-# NUMBERZ — Math Matrix (local browser build 1.1)
+# NUMBERZ — Math Matrix (local browser build 1.1.1)
 
 A Shapez-style automation game where the belts carry **numbers**. **Glitches** scattered around the board leak raw,
 unstable streams of numbers (they flicker). Draw streams from them, transform the numbers with tools
@@ -166,3 +166,10 @@ When you upload to GitHub, drag in the **`src`, `tests`, `scripts` and `public` 
 - Code map: `src/game/world.ts` (the simulation, fixed 60 ticks/s), `render.ts` (drawing only), `input.ts` (incl. the two-click wormhole placing), `undo.ts` (undo / redo history), `score.ts` (time / parts / area, par, stars, bests),
   `numbers.ts` (cap + color gradient), `drawout.ts` (glitch digit strokes + the draw-out animation), `access.ts` (title-screen password), `audio.ts` (procedural Web Audio music + effects), `src/ui/wordmark.ts` (LED logo font), `sprites.ts` (cached token pictures), `save.ts` (localStorage format),
   `settings.ts`, `rain.ts`, `src/ui/hud.ts`, `src/game/board.ts` (fixed stage glitches placed by seed, the Stage 1 0 and its loop, sandbox wells + goals), `src/data/stages.json` (stage names, goals, wells, hints, flow window, hold time, well spacing), `src/data/upgrades.json` (corner tool-unlock ladders).
+
+## Title-screen background (1.1.1)
+
+The title screen has a looping background video (a black cat with glowing green eyes, green matrix rain) behind the
+logo and menu. The files are in `public/splash/` and are copied into `dist/splash/` by the build. It only plays on the
+title screen: starting Story or Sandbox pauses and unloads it. If your device is set to reduce motion, or the video
+can't play, a still picture (the poster) shows instead.
