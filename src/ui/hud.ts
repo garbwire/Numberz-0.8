@@ -17,6 +17,7 @@ import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, capFor, type SandboxConfig } from 
 import { STATE_COLOR, fmt } from '../game/render';
 import { lockSentence, lockText } from '../game/input';
 import { makeWordmark, GLYPHS } from './wordmark';
+import { splashLayout, type Rect } from './splashlayout';
 import { fmtTime, type BestResult, type LevelScore } from '../game/score';
 
 /** 1.1.1 title-screen background (public/splash/): WebM first, then MP4, plus a light poster. */
@@ -830,6 +831,7 @@ export class Hud {
     // 1.1.1: stop and unload the title video so it uses no CPU / GPU during play
     const v = this.splashEl?.querySelector<HTMLVideoElement>('video.splashvideo');
     if (v) { v.pause(); v.querySelectorAll('source').forEach((src) => src.remove()); v.removeAttribute('src'); v.load(); }
+    this.splashLayoutOff?.(); this.splashLayoutOff = null;
     this.splashEl?.remove(); this.splashEl = null;
   }
 
@@ -870,7 +872,57 @@ export class Hud {
     v.after(scrim);
     reduce?.addEventListener?.('change', () => { if (this.splashEl === el) apply(); });
     apply();
+    // 1.1.1c: keep the centred logo clear of the cat's face (video position, logo size, column shift)
+    const relayout = () => { if (this.splashEl === el) layoutSplash(el); };
+    this.splashLayoutOff?.();
+    window.addEventListener('resize', relayout);
+    this.splashLayoutOff = () => window.removeEventListener('resize', relayout);
+    requestAnimationFrame(relayout);
   }
+  private splashLayoutOff: (() => void) | null = null;
+}
+
+/**
+ * v1.1.1c: measure the natural (untransformed) logo / column / menu rectangles of the title screen and apply the
+ * layout from splashlayout.ts through CSS variables. The logo + menu stay horizontally centred.
+ */
+function layoutSplash(el: HTMLElement) {
+  const box = el.querySelector<HTMLElement>('.splashbox');
+  const logo = el.querySelector<HTMLCanvasElement>('.logo canvas');
+  if (!box || !logo) return;
+  const menus = [...box.querySelectorAll<HTMLElement>('.menu')].filter((m) => m.style.display !== 'none');
+  const menu = menus[0] ?? box;
+  // read the natural layout: temporarily drop our transforms
+  const saved = ['--shift-y', '--logo-k', '--box-k'].map((k) => [k, el.style.getPropertyValue(k)] as const);
+  el.style.setProperty('--shift-y', '0px'); el.style.setProperty('--logo-k', '1'); el.style.setProperty('--box-k', '1');
+  const ui = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui')) || 1;
+  const r = (e: Element): Rect => { const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; };
+  const column = r(box), menuR = r(menu), cb = r(logo);
+  // lit dots inside the logo canvas (skip the transparent padding)
+  let lit = cb;
+  try {
+    const g = logo.getContext('2d')!;
+    const d = g.getImageData(0, 0, logo.width, logo.height).data;
+    let minx = Infinity, maxx = -1, miny = Infinity, maxy = -1;
+    for (let y = 0; y < logo.height; y++) for (let x = 0; x < logo.width; x++) {
+      const i = (y * logo.width + x) * 4;
+      if (d[i + 1] > 150 && d[i] < 120) { if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y; }
+    }
+    if (maxx >= 0) {
+      const k = logo.width / (cb.right - cb.left);
+      lit = { left: cb.left + minx / k, top: cb.top + miny / k, right: cb.left + (maxx + 1) / k, bottom: cb.top + (maxy + 1) / k };
+    }
+  } catch { /* canvas unreadable: use the whole canvas */ }
+  void ui;
+  const vw = el.clientWidth || window.innerWidth, vh = el.clientHeight || window.innerHeight;
+  const L = splashLayout(vw, vh, { logo: lit, column, menu: menuR });
+  for (const [k, v] of saved) if (v) el.style.setProperty(k, v);
+  el.style.setProperty('--spx', L.px.toFixed(4));
+  el.style.setProperty('--spy', L.py.toFixed(4));
+  el.style.setProperty('--logo-k', L.logoK.toFixed(4));
+  el.style.setProperty('--shift-y', `${L.shiftY.toFixed(1)}px`);
+  el.style.setProperty('--box-k', L.boxK.toFixed(4));
+  el.dataset.splashLayout = JSON.stringify({ px: +L.px.toFixed(3), py: +L.py.toFixed(3), logoK: +L.logoK.toFixed(3), shiftY: +L.shiftY.toFixed(1), boxK: +L.boxK.toFixed(3) });
 }
 
 /** The NUMBERZ logo as green LED dots on black (matches refs/logo-ref.png):

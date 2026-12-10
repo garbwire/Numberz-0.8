@@ -336,3 +336,13 @@ button.btn.off { opacity: .4; }
     radial-gradient(ellipse 44% 20% at 50% 20%, rgba(0,0,0,.82) 0%, rgba(0,0,0,.72) 55%, rgba(0,0,0,0) 100%),
     radial-gradient(ellipse 46% 62% at 50% 50%, rgba(0,0,0,.5) 0%, rgba(0,0,0,.36) 55%, rgba(0,0,0,0) 100%);
 }
+
+/* v1.1.1c: title screen layout — the logo + menu stay horizontally CENTRED on every screen; the cat video is
+   repositioned (--spx / --spy, set by hud.ts) and the logo shrinks (--logo-k) / the column moves down (--shift-y) so the
+   logo never covers the cat's face. Title screen only. */
+.splash video.splashvideo {
+  object-position: calc(var(--spx, 0.5) * 100%) calc(var(--spy, 0.5) * 100%);
+  background-position: calc(var(--spx, 0.5) * 100%) calc(var(--spy, 0.5) * 100%);
+}
+.splash .splashbox { transform-origin: 50% 50%; transform: translateY(var(--shift-y, 0px)) scale(calc(var(--ui) * var(--box-k, 1))); }
+.splash .logo canvas { transform-origin: 50% 50%; transform: scale(var(--logo-k, 1)); }
