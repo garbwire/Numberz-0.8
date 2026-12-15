@@ -25,7 +25,7 @@ import { dirBetween, opposite, rotateCW, type Dir } from './dirs';
 import type { ToolId } from './types';
 import { CORNER_SHORT, HAS_MODE, TOOL_INFO, TOOL_ORDER, UPGRADES, World, tierLabel, unlockSource } from './world';
 import type { Building } from './types';
-import { Gestures, TapRoute, checkRoute, type RouteCheck } from './touch';
+import { Gestures, HOLD_MS, TapRoute, checkRoute, type RouteCheck } from './touch';
 import { UndoHistory } from './undo';
 
 export interface InputHooks {
@@ -131,7 +131,7 @@ export class Input {
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     window.addEventListener('pointermove', (e) => this.move(e));
     window.addEventListener('pointerup', (e) => this.up(e));
-    window.addEventListener('pointercancel', (e) => { if (e.pointerType === 'touch') this.gestures.cancel(e.pointerId); else this.up(e); });
+    window.addEventListener('pointercancel', (e) => { if (e.pointerType === 'touch') { this.cancelHold(); this.gestures.cancel(e.pointerId); } else this.up(e); });
     canvas.addEventListener('pointerleave', () => { if (this.mode === 'none') this.hover = null; });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => {
@@ -458,9 +458,12 @@ export class Input {
     this.hooks.onTouch?.();
     this.canvas.setPointerCapture?.(e.pointerId);
     this.gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+    this.startHold(e.clientX, e.clientY);
   }
   private touchMove(e: PointerEvent) {
-    for (const g of this.gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp)) {
+    const evs = this.gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+    if (this.hold && this.gestures.dragging) this.cancelHold(); // moved past the slop (or a second finger): no long-press
+    for (const g of evs) {
       if (g.kind === 'pan') { this.cam.panByPixels(g.dx, g.dy); this.hooks.onNav?.('move'); }
       else if (g.kind === 'pinch') {
         // the board follows the fingers: carry the old centre to the new one, then zoom around it
@@ -471,7 +474,41 @@ export class Input {
     }
   }
   private touchUp(e: PointerEvent) {
+    this.cancelHold(); // let go before HOLD_MS: an ordinary tap (one piece) instead
     for (const g of this.gestures.up(e.pointerId, e.timeStamp)) if (g.kind === 'tap') this.tapAt(g.x, g.y);
+  }
+
+  // ---------------------------------------------------------------- v1.2.1: long-press in Delete mode = the whole stream
+  /** The stream a finger is holding in Delete mode (it glows red until HOLD_MS, then goes, like Shift + right-click). */
+  hold: { x: number; y: number; tiles: [number, number][]; start: number } | null = null;
+  private holdTimer: ReturnType<typeof setTimeout> | null = null;
+  private startHold(sx: number, sy: number) {
+    this.cancelHold();
+    if (!this.deleteMode || this.gestures.active !== 1 || this.hooks.isModalOpen()) return;
+    const w = this.world();
+    const [tx, ty] = this.cam.tileAt(sx, sy);
+    if (w.get(tx, ty)?.type !== 'belt') return;
+    this.hold = { x: tx, y: ty, tiles: w.beltLine(tx, ty).map((b) => [b.x, b.y] as [number, number]), start: performance.now() };
+    this.holdTimer = setTimeout(() => this.fireHold(), HOLD_MS);
+  }
+  cancelHold() {
+    if (this.holdTimer !== null) clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    this.hold = null;
+  }
+  /** The hold lasted HOLD_MS: delete the whole stream (the same code as Shift + right-click), as ONE undo step. */
+  private fireHold() {
+    const h = this.hold;
+    this.holdTimer = null;
+    this.hold = null;
+    if (!h || !this.deleteMode) return;
+    this.gestures.consume(); // lifting the finger now is not a tap
+    const w = this.world();
+    if (w.get(h.x, h.y)?.type !== 'belt') return;
+    this.history.begin(w);
+    const n = w.removeBeltLine(h.x, h.y);
+    this.history.commit(w);
+    if (n) { this.hooks.onEdit(); this.hooks.onSound?.('delete'); this.hooks.onMode(`WHOLE STREAM DELETED (${n} SQUARES) · UNDO BRINGS IT BACK`); }
   }
 
   /** A quick tap on the board at screen point (sx, sy). */

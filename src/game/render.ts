@@ -29,6 +29,7 @@ export interface ViewState {
   avoid?: { x: number; y: number; w: number; h: number } | null; // screen box to keep the nearest-well arrow out of (the open tip panel)
   wormPending?: { x: number; y: number; dir: Dir } | null; // v0.9: a wormhole entrance waiting for its exit
   wormReach?: [number, number][];                          // v0.9: squares where that exit may go (lit)
+  hold?: { tiles: [number, number][]; p: number } | null; // v1.2.1: Delete-mode long-press: the stream about to go (0..1)
   route?: RoutePreview | null;                             // v1.2: the tap-to-route stream being planned (touch)
 }
 
@@ -190,6 +191,19 @@ export function render(g: CanvasRenderingContext2D, cam: Camera, w: World, v: Vi
 
   // ---- v1.2: tap-to-route stream preview
   if (v.route) drawRoute(g, cam, v.route, v);
+  // ---- v1.2.1: Delete-mode long-press: the whole stream glows red, stronger as the hold fills up
+  if (v.hold && v.hold.tiles.length) {
+    const p = Math.min(1, Math.max(0, v.hold.p));
+    g.save();
+    g.fillStyle = `rgba(255, 92, 108, ${0.25 + 0.45 * p})`;
+    g.strokeStyle = '#ff5c6c'; g.lineWidth = Math.max(1, s * 0.06);
+    for (const [x, y] of v.hold.tiles) {
+      const [sx, sy] = cam.worldToScreen(x, y);
+      g.fillRect(sx + 1, sy + 1, s - 2, s - 2);
+      g.strokeRect(sx + 1, sy + 1, s - 2, s - 2);
+    }
+    g.restore();
+  }
   // ---- ghost of the armed tool + hover brackets
   if (v.hover && !v.route) drawCursor(g, cam, w, v);
 }

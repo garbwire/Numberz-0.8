@@ -7,7 +7,7 @@
  */
 export interface Box { left: number; top: number; right: number; bottom: number }
 export interface Insets { l: number; r: number; t: number; b: number }
-export interface BarLayout { dir: 'row' | 'col'; left: number; top: number; size: number; gap: number; width: number; height: number; fits: boolean }
+export interface BarLayout { dir: 'row' | 'col'; left: number; top: number; size: number; bh: number; gap: number; width: number; height: number; fits: boolean }
 
 export const TOUCH_MIN = 44;
 export const TOUCH_MAX = 52;
@@ -20,19 +20,22 @@ const hit = (a: Box, b: Box, m = 4) => a.left < b.right + m && a.right > b.left 
  * @param n        number of buttons
  * @param toolbar  the toolbar box (the bar sits above it)
  * @param avoid    other boxes to keep clear of (top-right panels, …)
+ * @param short    v1.2.1 phones: buttons only TOUCH_MIN (44 px) tall (a shorter row), still `size` wide
  */
-export function touchBarLayout(vw: number, vh: number, n: number, toolbar: Box, avoid: Box[], safe: Insets = { l: 0, r: 0, t: 0, b: 0 }): BarLayout {
+export function touchBarLayout(vw: number, vh: number, n: number, toolbar: Box, avoid: Box[], safe: Insets = { l: 0, r: 0, t: 0, b: 0 }, short = false): BarLayout {
   const minX = safe.l + PAD, maxX = vw - safe.r - PAD, minY = safe.t + PAD;
   const maxY = Math.min(vh - safe.b - PAD, toolbar.top - PAD);
   const cands = (s: number): BarLayout[] => {
-    const len = n * s + (n - 1) * GAP;
+    const bh = short ? TOUCH_MIN : s;
+    const len = n * s + (n - 1) * GAP;      // a row's width
+    const clen = n * bh + (n - 1) * GAP;    // a column's height
     const mk = (dir: 'row' | 'col', left: number, top: number): BarLayout =>
-      ({ dir, left, top, size: s, gap: GAP, width: dir === 'row' ? len : s, height: dir === 'row' ? s : len, fits: true });
+      ({ dir, left, top, size: s, bh, gap: GAP, width: dir === 'row' ? len : s, height: dir === 'row' ? bh : clen, fits: true });
     return [
-      mk('row', minX, maxY - s),            // bottom-left, just above the toolbar
-      mk('col', minX, maxY - len),          // a column up the left edge
-      mk('row', maxX - len, maxY - s),      // bottom-right, above the toolbar
-      mk('col', maxX - s, maxY - len),      // a column up the right edge
+      mk('row', minX, maxY - bh),           // bottom-left, just above the toolbar
+      mk('col', minX, maxY - clen),         // a column up the left edge
+      mk('row', maxX - len, maxY - bh),     // bottom-right, above the toolbar
+      mk('col', maxX - s, maxY - clen),     // a column up the right edge
     ];
   };
   const ok = (c: BarLayout) => {

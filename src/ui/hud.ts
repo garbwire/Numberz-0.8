@@ -17,8 +17,9 @@ import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, capFor, type SandboxConfig } from 
 import { STATE_COLOR, fmt } from '../game/render';
 import { lockSentence, lockText } from '../game/input';
 import { makeWordmark, GLYPHS } from './wordmark';
-import { splashLayout, type Rect } from './splashlayout';
+import { CAT_FACE, artToScreen, splashLayout, type Rect } from './splashlayout';
 import { confirmPos, touchBarLayout, type Box, type Insets } from './touchlayout';
+import { HOME_SCREEN_TIP, fullscreenSupport, goalBarInfo, isCompact, isFullscreen, isStandalone, toggleFullscreen } from './mobilehud';
 import { fmtTime, type BestResult, type LevelScore } from '../game/score';
 
 /** 1.1.1 title-screen background (public/splash/): WebM first, then MP4, plus a light poster. */
@@ -147,7 +148,7 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.2'));
+    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.2.1'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
@@ -167,6 +168,42 @@ export class Hud {
     this.sideCard = h('div', 'card side');
     tr.append(this.goalCard, this.sideCard);
     this.root.appendChild(tr);
+
+    // ---- v1.2.1 phones: one slim goal bar + a ☰ menu instead of the 6 buttons and the two panels (CSS html.compact)
+    this.mbar = h('div', 'mbar');
+    this.mGoal = h('button', 'mgoal');
+    this.mGoal.setAttribute('aria-label', 'Goals: tap to show all');
+    this.mGoal.addEventListener('click', () => { this.toggleGoalBar(); this.mGoal.blur(); });
+    this.mMenuBtn = h('button', 'mmenubtn', '☰');
+    this.mMenuBtn.setAttribute('aria-label', 'Menu');
+    this.mMenuBtn.addEventListener('click', () => { this.toggleMenu(); this.mMenuBtn.blur(); });
+    this.mbar.append(this.mGoal, this.mMenuBtn);
+    this.mPanel = h('div', 'mpanel');
+    this.mMenu = h('div', 'mmenu');
+    const mi = (label: string, fn: () => void, cls = '') => {
+      const b = h('button', `btn mitem ${cls}`, label);
+      b.addEventListener('click', () => { this.closeMenu(); fn(); b.blur(); });
+      this.mMenu.appendChild(b);
+      return b;
+    };
+    this.mPause = mi('PAUSE', () => this.actions.togglePause(), 'mpause');
+    mi('SETTINGS', () => this.toggleSettings(), 'msettings');
+    mi('HELP?', () => this.toggleHelp(), 'mhelp');
+    mi('⌨ CONTROLS', () => this.toggleControls(), 'mcontrols');
+    this.mFs = mi('⛶ FULL SCREEN', () => { void this.fullscreen(); }, 'mfs');
+    mi('CLEAR BOARD', () => this.confirm('CLEAR BOARD?', 'Removes everything you built. (Glitches and CPU stay)', 'CLEAR', () => this.actions.clearFloor()), 'mclear danger');
+    this.root.append(this.mbar, this.mPanel, this.mMenu);
+    // a tap anywhere outside the open menu closes it (and does nothing else: the board does not get that tap)
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.menuOpen) return;
+      const t = e.target as Node | null;
+      if (t && (this.mMenu.contains(t) || this.mMenuBtn.contains(t))) return;
+      this.closeMenu();
+      e.stopPropagation(); e.preventDefault();
+    }, true);
+    const fsSync = () => { this.mFs.textContent = isFullscreen(document) ? '⛶ EXIT FULL SCREEN' : '⛶ FULL SCREEN'; requestAnimationFrame(() => this.fitToolbar()); };
+    document.addEventListener('fullscreenchange', fsSync);
+    document.addEventListener('webkitfullscreenchange', fsSync);
 
     // ---- toolbar
     const bar = h('div', 'toolbar');
@@ -264,6 +301,62 @@ export class Hud {
     return b;
   }
 
+  // ================================================================ v1.2.1 phone layout: ☰ menu + slim goal bar
+  /** touch + a phone-size screen (see isCompact): the compact layout is on */
+  compact = false;
+  menuOpen = false;
+  goalBarOpen = false;
+  private mbar!: HTMLElement;
+  private mGoal!: HTMLButtonElement;
+  private mMenuBtn!: HTMLButtonElement;
+  private mMenu!: HTMLElement;
+  private mPanel!: HTMLElement;
+  private mPause!: HTMLButtonElement;
+  private mFs!: HTMLButtonElement;
+  private lastBarKey = '';
+  /** Switch the phone layout on / off (on resize and when touch shows up). The two cards move into the goal panel. */
+  private setCompact(on: boolean) {
+    if (on === this.compact) return;
+    this.compact = on;
+    document.documentElement.classList.toggle('compact', on);
+    if (on) this.mPanel.append(this.goalCard, this.sideCard);
+    else { this.topRightEl.append(this.goalCard, this.sideCard); this.closeMenu(); this.goalBarOpen = false; this.mPanel.classList.remove('open'); }
+    this.lastGoalKey = this.lastSideKey = this.lastBarKey = '';
+  }
+  toggleMenu() { if (this.menuOpen) this.closeMenu(); else this.openMenu(); }
+  openMenu() {
+    if (this.goalBarOpen) this.toggleGoalBar();
+    this.menuOpen = true;
+    this.mMenu.classList.add('open');
+    this.mMenuBtn.classList.add('on');
+    this.actions.sound?.('click');
+  }
+  closeMenu() { this.menuOpen = false; this.mMenu?.classList.remove('open'); this.mMenuBtn?.classList.remove('on'); }
+  /** Tap the goal bar: the full goal list + corners drop down; tap again to fold them away. */
+  toggleGoalBar() {
+    this.closeMenu();
+    this.goalBarOpen = !this.goalBarOpen;
+    this.mPanel.classList.toggle('open', this.goalBarOpen);
+    this.mGoal.classList.toggle('on', this.goalBarOpen);
+    this.lastBarKey = '';
+    this.actions.sound?.('click');
+    this.layoutMobilePanel();
+  }
+  /** ☰ → FULL SCREEN: the Fullscreen API where there is one, else (iPhone Safari) the Add to Home Screen tip. */
+  async fullscreen() {
+    const r = await toggleFullscreen(document, document.documentElement);
+    if (r === 'unsupported') this.showTipBox('FULL SCREEN', `<p>${HOME_SCREEN_TIP}</p>`, () => {});
+    return r;
+  }
+  /** The expanded goal panel stays above the touch buttons and scrolls if it is taller. */
+  private layoutMobilePanel() {
+    if (!this.compact) return;
+    const top = this.mbar.getBoundingClientRect().bottom + 6;
+    const tbTop = this.touchBar.style.display !== 'none' ? this.touchBar.getBoundingClientRect().top : this.toolbarEl.getBoundingClientRect().top;
+    this.mPanel.style.top = `${top}px`;
+    this.mPanel.style.maxHeight = `${Math.max(120, tbTop - 8 - top)}px`;
+  }
+
   // ================================================================ v1.2 touch
   touchMode = false;
   private touchBar!: HTMLElement;
@@ -282,8 +375,9 @@ export class Hud {
     document.documentElement.classList.add('touch');
     this.touchBar.style.display = 'flex';
     this.navEl.querySelector('span')!.innerHTML = '<b>Drag</b> to move · <b>Pinch</b> to zoom';
-    // phones: start with the corners panel folded so it doesn't cover a third of the board (not saved; ▸ unfolds it)
-    if (Math.min(window.innerWidth, window.innerHeight) < 600) this.settings.cornersCollapsed = true;
+    // the FULL SCREEN item: hidden when already a Home Screen app; otherwise the API or the Home Screen tip
+    if (isStandalone(window)) this.mFs.style.display = 'none';
+    this.mFs.dataset.fs = fullscreenSupport(document, document.documentElement);
     requestAnimationFrame(() => this.fitToolbar());
   }
   /** On touch there is no hover: a tapped tool shows its tooltip for a moment. */
@@ -301,12 +395,13 @@ export class Hud {
   private boxOf(e: Element): Box { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; }
   /** Boxes the touch bar and ✓ / ✗ must keep clear of: the top-right buttons and panels. */
   private panelBoxes(): Box[] {
+    if (this.compact) return [this.boxOf(this.mbar)];
     return [...this.topRightEl.children].filter((e) => (e as HTMLElement).offsetParent !== null && (e as HTMLElement).style.display !== 'none').map((e) => this.boxOf(e));
   }
   /** Place the touch bar (portrait or landscape) clear of the toolbar, the panels and the safe areas. */
   layoutTouch() {
     if (!this.touchMode) return;
-    const L = touchBarLayout(window.innerWidth, window.innerHeight, this.touchBar.children.length, this.boxOf(this.toolbarEl), this.panelBoxes(), this.safeInsets());
+    const L = touchBarLayout(window.innerWidth, window.innerHeight, this.touchBar.children.length, this.boxOf(this.toolbarEl), this.panelBoxes(), this.safeInsets(), this.compact);
     const st = this.touchBar.style;
     st.left = `${L.left}px`; st.top = `${L.top}px`;
     // tooltips and the nav note sit just above whatever is lowest: the touch bar row or the toolbar
@@ -316,7 +411,10 @@ export class Hud {
     st.flexDirection = L.dir === 'row' ? 'row' : 'column';
     st.gap = `${L.gap}px`;
     this.touchBar.style.setProperty('--tsz', `${L.size}px`);
-    this.touchBar.dataset.layout = JSON.stringify({ dir: L.dir, size: L.size, fits: L.fits });
+    this.touchBar.style.setProperty('--tsh', `${L.bh}px`);
+    this.touchBar.classList.toggle('short', L.bh < L.size);
+    this.touchBar.dataset.layout = JSON.stringify({ dir: L.dir, size: L.size, bh: L.bh, fits: L.fits });
+    this.layoutMobilePanel();
   }
   /** The floating ✓ / ✗ beside the planned stream's end square. */
   private layoutConfirm(r: RouteHud | null | undefined) {
@@ -338,7 +436,7 @@ export class Hud {
     if (!t) { this.toolTip.style.display = 'none'; return; }
     let txt = t === 'delete' ? '<b>DELETE</b> [Del] or Shift + right-click: a whole stream.' : `<b>${TOOL_INFO[t].label}</b> [${TOOL_INFO[t].key}] ${TOOL_INFO[t].desc}`;
     if (this.touchMode) {
-      if (t === 'delete') txt = '<b>DELETE</b> Tap a building to remove it. Tap DELETE again to stop.';
+      if (t === 'delete') txt = '<b>DELETE</b> Tap a building to remove it. Hold a stream ½ s to remove all of it. Tap DELETE again to stop.';
       else if (t === 'belt') txt = '<b>STREAM</b> Moves numbers. Tap a start, tap an end, then ✓. Start on a glitch to pull.';
       else txt += ' <span class="dim">Tap a square to place.</span>';
     }
@@ -364,6 +462,18 @@ export class Hud {
     }
     this.pauseBtn.textContent = s.paused ? 'RESUME' : 'PAUSE';
     this.pauseBtn.classList.toggle('on', s.paused);
+    if (this.compact) {
+      const pl = s.paused ? 'RESUME' : 'PAUSE';
+      if (this.mPause.textContent !== pl) this.mPause.textContent = pl;
+      this.mMenuBtn.classList.toggle('paused', s.paused);
+      const g = goalBarInfo(w, LAST_STAGE, STAGE_HOLD);
+      const bk = `${this.goalBarOpen}:${g.label}:${g.live}/${g.n}:${g.states.join()}:${g.target}`;
+      if (bk !== this.lastBarKey) {
+        this.lastBarKey = bk;
+        const dots = g.states.map((st) => `<i class="gdot" style="background:${STATE_COLOR[st]}"></i>`).join('');
+        this.mGoal.innerHTML = `<span class="gl">${g.label}</span><span class="gc">${g.live}/${g.n}</span><span class="gdots">${dots}</span><span class="gt">${g.target}</span><span class="gchev">${this.goalBarOpen ? '▴' : '▾'}</span>`;
+      }
+    }
     const can = this.actions.canUndo?.() ?? false;
     if (this.undoBtn.classList.contains('off') === can) this.undoBtn.classList.toggle('off', !can);
     const msgHtml = `${s.status}<span class="cursor"></span>`;
@@ -372,8 +482,8 @@ export class Hud {
     if (this.statusMeta.textContent !== s.meta) this.statusMeta.textContent = s.meta;
 
     // goal card: the stage checklist (G or the ▾ button folds the whole goals panel to a thin bar)
-    const folded = this.settings.goalsCollapsed;
-    const gk = `${folded}:${w.mode}:${w.cornersOn}:${w.stage}:${w.reached}:${w.liveNow.join()}:${w.allDone}:${w.stageComplete}:${Math.floor(w.holdTicks / 15)}`;
+    const folded = this.compact ? false : this.settings.goalsCollapsed; // phones: the goal bar folds instead
+    const gk = `${this.compact}:${folded}:${w.mode}:${w.cornersOn}:${w.stage}:${w.reached}:${w.liveNow.join()}:${w.allDone}:${w.stageComplete}:${Math.floor(w.holdTicks / 15)}`;
     const goalsDirty = gk !== this.lastGoalKey;
     if (goalsDirty) {
       this.lastGoalKey = gk;
@@ -388,7 +498,7 @@ export class Hud {
         : w.mode === 'sandbox' ? `<span>${fold}SANDBOX · ${w.hub.size}×${w.hub.size} CPU</span><span class="dim">${live}/${n} LIVE</span>`
         : `<span>${fold}STAGE ${w.stage}/${LAST_STAGE} · ${STAGES[w.stage - 1].name}</span><span class="dim">${live}/${n} LIVE</span>`);
       head.style.cursor = 'pointer';
-      head.addEventListener('click', () => this.actions.toggleGoals?.());
+      head.addEventListener('click', () => (this.compact ? this.toggleGoalBar() : this.actions.toggleGoals?.()));
       this.goalCard.appendChild(head);
       this.goalCard.classList.toggle('folded', folded);
       if (folded) {
@@ -438,9 +548,9 @@ export class Hud {
     // corner card: the four tool-unlock ladders, a panel of its own with its own fold button (v0.7). Hidden in a
     // sandbox where the tools were picked in setup (nothing to unlock there).
     const showSide = w.cornersShown;
-    const cfold = this.settings.cornersCollapsed;
+    const cfold = this.compact ? false : this.settings.cornersCollapsed;
     this.sideCard.style.display = showSide ? '' : 'none';
-    const sk = `${cfold}:${w.mode}:${w.cornersOn}:${w.upTier.join()}:${w.upCount.join()}`;
+    const sk = `${this.compact}:${cfold}:${w.mode}:${w.cornersOn}:${w.upTier.join()}:${w.upCount.join()}`;
     if (showSide && sk !== this.lastSideKey) {
       this.lastSideKey = sk;
       this.sideCard.innerHTML = '';
@@ -449,7 +559,7 @@ export class Hud {
       const done = w.upTier.reduce((a, b) => a + b, 0);
       const chead = h('div', 'cardhead', `<span>${cbtn}CORNERS${cfold ? '' : ' · TOOL UNLOCKS'}</span><span class="dim">${!w.cornersOn ? 'OFF UNTIL L1' : cfold ? `${done}/12 TIERS` : 'IN ORDER'}</span>`);
       chead.style.cursor = 'pointer';
-      chead.addEventListener('click', () => this.actions.toggleCorners?.());
+      chead.addEventListener('click', () => (this.compact ? this.toggleGoalBar() : this.actions.toggleCorners?.()));
       this.sideCard.appendChild(chead);
     }
     if (showSide && !cfold && sk === this.lastSideKey && this.sideCard.childElementCount === 1) {
@@ -491,8 +601,9 @@ export class Hud {
     const natural = this.toolbarEl.offsetWidth; // layout width, before the scale transform
     const fit = natural ? (window.innerWidth - 24) / natural : ui;
     document.documentElement.style.setProperty('--tbs', String(Math.min(ui, fit)));
+    this.setCompact(isCompact(this.touchMode, window.innerWidth, window.innerHeight));
     // v1.2: the top-right buttons + panels never run off a narrow (phone) screen; the logo steps aside if they would cover it
-    if (this.topRightEl) {
+    if (this.topRightEl && !this.compact) {
       const trw = this.topRightEl.offsetWidth;
       const trs = trw ? Math.min(ui, (window.innerWidth - 28) / trw) : ui;
       document.documentElement.style.setProperty('--trs', String(trs));
@@ -631,7 +742,7 @@ export class Hud {
       <div class="ptitle">HOW TO PLAY <button class="x" aria-label="Close">✕</button></div>
       <p class="lead"><b>Glitches</b> leak raw numbers. The <b>CPU</b> only takes tool-made numbers. Each level wants one number on its <b>pin</b>: get it flowing, and <b>keep it flowing</b>.</p>
       <ol>
-        <li>Each glitch leaks one number. In Stage <b>N</b> it feeds <b>N</b> sides (sandbox: 4). On a new board each glitch draws its number as a stream: continue it, or ${this.touchMode ? 'tap <b>DELETE</b>, then the stream' : '<kbd>Shift</kbd> + right-click'} to delete it.</li>
+        <li>Each glitch leaks one number. In Stage <b>N</b> it feeds <b>N</b> sides (sandbox: 4). On a new board each glitch draws its number as a stream: continue it, or ${this.touchMode ? 'tap <b>DELETE</b>, then hold a finger on the stream' : '<kbd>Shift</kbd> + right-click'} to delete it.</li>
         <li><b>Streams</b> [1]: ${this.touchMode ? 'tap a glitch, then a pin, then <b>✓</b> (tap squares in between to bend the route)' : 'drag from a glitch to a pin'}. Only the raw <b>0</b> in Stage 1 L1 goes in untouched; it switches the CPU on.</li>
         <li><b>Two-number tools</b> (+ × − ‖ ^): <b>A</b> in the left pin, <b>B</b> in the right (Add also takes <b>C</b> in the back). <kbd>T</kbd> flips the order. <b>Exponent</b> makes A<sup>B</sup> (5, 2 → 25). <b>One-number tools</b> (n! ↔ −x ±1 √) take it in the back; <b>Factorial</b> makes n! (4 → 24). A tool with no answer (a negative power, or n! of a negative) waits.</li>
         <li><b>Corners</b> unlock tools: feed a corner its number 5 / 10 / 15 times per tier, in order.</li>
@@ -650,7 +761,7 @@ export class Hud {
           <div class="sub">SCORES</div>
           <p class="small">Each level is scored the first time it goes live: <b>time</b>, <b>parts</b> (your streams and tools feeding that pin) and <b>area</b> (the box around them). Par on two = ★★, on all three = ★★★. Bests are kept in this browser.</p>
           ${this.touchMode ? `<div class="sub">TOUCH</div>
-          <p class="small touchhelp"><b>Drag</b> one finger to move, <b>pinch</b> to zoom. <b>Streams:</b> tap the start square, then the end square; tap squares in between to bend the route (tap a bend again to drop it), then <b>✓</b> to build or <b>✗</b> to cancel. A red route is blocked. <b>Tools:</b> tap one in the toolbar, then a square. Tap a machine to select it. The touch buttons: <b>⟳ ROTATE</b> (the machine you just placed or tapped), <b>T</b> (switch the order / +1 −1), <b>✕ DELETE</b> (then tap what to remove), <b>UNDO</b>, <b>REDO</b>.</p>` : ''}
+          <p class="small touchhelp"><b>Drag</b> one finger to move, <b>pinch</b> to zoom. <b>Streams:</b> tap the start square, then the end square; tap squares in between to bend the route (tap a bend again to drop it), then <b>✓</b> to build or <b>✗</b> to cancel. A red route is blocked. <b>Tools:</b> tap one in the toolbar, then a square. Tap a machine to select it. The touch buttons: <b>⟳ ROTATE</b> (the machine you just placed or tapped), <b>T</b> (switch the order / +1 −1), <b>✕ DELETE</b> (then tap what to remove; hold a stream for half a second to remove all of it), <b>UNDO</b>, <b>REDO</b>.</p>` : ''}
           <div class="sub">CONTROLS</div>
           <p class="small">Every key is in <b>⌨ CONTROLS</b> (top right, or Settings). Handy ones: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Q</kbd> copy a tool exactly, <kbd>T</kbd> switch its mode, <kbd>R</kbd> rotate.</p>
           <button class="btn ctl">⌨ CONTROLS</button>
@@ -682,7 +793,7 @@ export class Hud {
           ${row('Drag · pinch', 'Move the view · zoom')}
           ${row('Stream: tap, tap', 'Start square, then end square: a route preview. Tap squares in between to bend it · ✓ builds · ✗ cancels')}
           ${row('Tool, then tap', 'Place it · tap the tool again to put it down · with no tool, tap a machine to select it')}
-          ${row('⟳ · T · ✕', 'Rotate · switch the order (T) · delete mode (tap to remove)')}
+          ${row('⟳ · T · ✕', 'Rotate · switch the order (T) · delete mode (tap to remove one piece, hold ½ s on a stream to remove all of it)')}
           ${row('↶ · ↷', 'Undo · redo')}
         </table></div>` : ''}
         <div><div class="sub">TOOLS</div><table class="keys">
@@ -920,7 +1031,7 @@ export class Hud {
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">Math Matrix // BUILD 1.2</div>
+        <div class="logosub">Math Matrix // BUILD 1.2.1</div>
         ${locked ? `<form class="menu gate" autocomplete="off">
           <div class="gtitle">ENTER PASSWORD</div>
           <input class="pw" type="password" aria-label="Password" spellcheck="false">
@@ -1065,6 +1176,9 @@ function layoutSplash(el: HTMLElement) {
   el.style.setProperty('--logo-k', L.logoK.toFixed(4));
   el.style.setProperty('--shift-y', `${L.shiftY.toFixed(1)}px`);
   el.style.setProperty('--box-k', L.boxK.toFixed(4));
+  // v1.2.1: portrait keeps the cat's face clear: the dark tint only starts below the face (behind the logo + menu)
+  el.classList.toggle('portrait', L.portrait);
+  if (L.portrait) el.style.setProperty('--faceb', `${Math.round(artToScreen(vw, vh, L.px, L.py).y(CAT_FACE.y1))}px`);
   el.dataset.splashLayout = JSON.stringify({ px: +L.px.toFixed(3), py: +L.py.toFixed(3), logoK: +L.logoK.toFixed(3), shiftY: +L.shiftY.toFixed(1), boxK: +L.boxK.toFixed(3) });
 }
 
