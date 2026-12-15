@@ -6,7 +6,9 @@
  *   2. the DRAWING: render() runs on every screen refresh and only shows the current truth.
  */
 import './style.css';
-import { Camera, cameraAimedAt, visiblePlayAreaCenter } from './game/camera';
+import { Camera, MIN_SCALE, cameraAimedAt, visiblePlayAreaCenter } from './game/camera';
+import { touchMinScale } from './ui/mobilehud';
+import { HOLD_MS } from './game/touch';
 import { Input, modeName } from './game/input';
 import { Rain } from './game/rain';
 import { arrowSeen, fmt, render, type Highlight, type ViewState } from './game/render';
@@ -119,7 +121,7 @@ const input = new Input(canvas, camera, () => world, {
   closePanel: () => hud.closePanel(),
   openSettings: () => hud.openSettings(),
   openCalc: () => { hud.showCalc(); sfx('notice'); },
-  onTouch: () => hud.enableTouch(),
+  onTouch: () => { hud.enableTouch(); applyZoomLimit(); },
 });
 
 /** G / the ▾ button: fold the goals panel to a thin bar (or open it again). Saved with the settings. */
@@ -150,7 +152,7 @@ function saveLabel(mode: 'story' | 'sandbox'): string | null {
  * the top button row. That way the CPU is not hidden under the panels at any window size.
  */
 function playAreaCenter(): [number, number] {
-  return visiblePlayAreaCenter(camera.width, camera.height, settings.uiScale);
+  return visiblePlayAreaCenter(camera.width, camera.height, settings.uiScale, hud.compact);
 }
 function closeUpView(): { x: number; y: number; scale: number } {
   const h = world.hub, hc = h.x + h.size / 2, hcY = h.y + h.size / 2;
@@ -350,7 +352,9 @@ function showFirstTips() {
   if (world.mode !== 'story' || world.stage !== 1 || world.allDone) return;
   if (world.reached === 0 && !world.cornersOn && !settings.seenTipL1) {
     hud.showTipBox('WELCOME TO NUMBERZ',
-      '<ul><li>Select the stream tool from the toolbar or hit [1]</li><li>Connect the 0 with the CPU to start the game.</li></ul>',
+      hud.touchMode
+        ? '<ul><li>Tap the STREAM tool in the toolbar.</li><li>Tap the end of the 0’s stream, then the CPU, then ✓ to connect the 0 to the CPU and start the game.</li></ul>'
+        : '<ul><li>Select the stream tool from the toolbar or hit [1]</li><li>Connect the 0 with the CPU to start the game.</li></ul>',
       () => { settings.seenTipL1 = true; saveSettings(settings); });
   } else if (world.reached >= 1 && !settings.seenTipL2) showTipL2();
 }
@@ -369,7 +373,13 @@ function resize() {
   canvas.width = Math.round(camera.width * dpr);
   canvas.height = Math.round(camera.height * dpr);
   rain.resize(window.innerWidth, window.innerHeight);
+  applyZoomLimit();
 }
+/** v1.2.1: on touch a pinch may zoom out until the whole board fits; mouse and keyboard keep the old limit. */
+function applyZoomLimit() {
+  camera.minScale = hud?.touchMode ? touchMinScale(camera.width, camera.height) : MIN_SCALE;
+}
+window.addEventListener('touchstart', () => setTimeout(applyZoomLimit, 0), { passive: true, once: true });
 window.addEventListener('resize', resize);
 resize();
 
@@ -458,7 +468,7 @@ function statusLine(): [string, string] {
     return [`CPU REFUSED ${fmt(rj.v)}.`, 'warn'];
   }
   const touch = hud.touchMode;
-  if (input.deleteMode) return [touch ? 'DELETE: TAP A BUILDING TO REMOVE IT · TAP DELETE TO STOP' : 'DELETE: CLICK OR DRAG TO REMOVE · ESC STOPS', 'bad'];
+  if (input.deleteMode) return [touch ? 'DELETE: TAP TO REMOVE · HOLD A STREAM TO REMOVE ALL OF IT' : 'DELETE: CLICK OR DRAG TO REMOVE · ESC STOPS', 'bad'];
   if (input.selected && !input.tool && world.buildings.has(input.selected)) {
     const st = input.selected.type;
     if (st === 'wormin' || st === 'wormout') return ['WORMHOLE · RIGHT-CLICK DELETES BOTH ENDS', 'ok'];
@@ -561,6 +571,7 @@ function frame(t: number) {
     ui: settings.uiScale, selected: input.selected, hl: hlBoard, avoid: hud.tipRect(),
     wormPending: input.wormPending, wormReach: input.wormReach,
     route: routePreview(),
+    hold: input.hold ? { tiles: input.hold.tiles, p: (performance.now() - input.hold.start) / HOLD_MS } : null,
   };
   render(ctx, camera, world, view, dpr);
   hudAcc += realDt;
@@ -597,6 +608,7 @@ void CORNER_SHORT;
   nextStage: () => startNextStage(),
   playSandbox: (cfg: SandboxConfig & { seed?: number }) => playSandbox(cfg),
   setPaused: (p: boolean) => { paused = p; },
+  get paused() { return paused; },
   save: () => autosave(true),
   settings,
   audio,

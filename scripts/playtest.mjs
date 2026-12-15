@@ -337,8 +337,8 @@ await page.keyboard.press('Enter');
 await page.waitForTimeout(400);
 const access = await N(() => localStorage.getItem('numberz.access.v1'));
 check('"Sunday" (spaces ignored) opens the menu and is remembered on this device', access === 'ok', String(access));
-const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.2'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
-check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.2", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
+const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.2.1'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
+check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.2.1", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
 check('1.0: main menu buttons are all the same width and height', splash.sizes.length >= 3 && splash.sizes.every((b) => b.w === splash.sizes[0].w && b.h === splash.sizes[0].h && b.w >= 300 && b.h >= 60), JSON.stringify(splash.sizes));
 await shot('r11-n02-splash-menu.png');
 // ---------------------------------------------------------------- 1.1.1: looping background video on the title screen
@@ -1522,7 +1522,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
       const sc = await T(() => ({ sx: scrollX, sy: scrollY, vv: visualViewport?.scale ?? 1 }));
       check('1.2: no page scroll or browser zoom after drags and pinches', sc.sx === 0 && sc.sy === 0 && sc.vv === 1, JSON.stringify(sc));
       // help + controls mention touch
-      await tp.tap('.topright button:has-text("HELP?")');
+      await tp.tap('.mmenubtn'); await tp.waitForTimeout(120); await tp.tap('.mmenu .mhelp'); // 1.2.1: phones open Help from the ☰ menu
       await tp.waitForTimeout(250);
       const helpTxt = await T(() => document.querySelector('.panel')?.textContent ?? '');
       check('1.2: HOW TO PLAY on a touch device explains the touch controls', /TOUCH/i.test(helpTxt) && /✓/.test(helpTxt) && /[Pp]inch/.test(helpTxt), helpTxt.slice(0, 120));
@@ -1535,6 +1535,235 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
   // mouse / keyboard (no touch): the touch bar stays hidden
   const dk = await N(() => ({ touch: document.documentElement.classList.contains('touch'), bar: getComputedStyle(document.querySelector('.touchbar')).display }));
   check('1.2: with mouse and keyboard only, no touch buttons are shown', !dk.touch && dk.bar === 'none', JSON.stringify(dk));
+}
+
+// ---------------------------------------------------------------- 1.2.1: the phone layout (☰ menu, slim goal bar), zoom-out, full screen, long-press delete
+{
+  const box = `const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };`;
+  const inView = (b, vw, vh) => !!b && b.w > 0 && b.l >= -0.5 && b.t >= -0.5 && b.r <= vw + 0.5 && b.b <= vh + 0.5;
+  const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+  const openCtx = async (vw, vh, mobile = true, touch = true) => {
+    const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, hasTouch: touch, isMobile: mobile, deviceScaleFactor: 1 });
+    await ctx.addInitScript(() => { localStorage.setItem('numberz.access.v1', 'ok'); });
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', (e) => errs.push(e.message));
+    await p.goto(new URL('/?seed=42', url).href);
+    await p.waitForSelector('.splash .menu');
+    return { ctx, p, errs, T: (fn, arg) => p.evaluate(fn, arg) };
+  };
+  const startStory = async (p, T) => {
+    await p.tap('.splash .story');
+    await p.waitForTimeout(700);
+  };
+  const settle = async (p, T) => {
+    await T(() => window.__numberz.skipDrawout());
+    await p.waitForFunction(() => !window.__numberz.drawout && !window.__numberz.camAnim, null, { timeout: 8000 }).catch(() => {});
+    await p.waitForTimeout(250);
+  };
+
+  // ---- title screen, portrait: no dark cloud over the cat's face (390 and 360 wide)
+  for (const [vw, vh] of [[390, 844], [360, 740]]) {
+    const { ctx, p, errs, T } = await openCtx(vw, vh);
+    await p.waitForTimeout(400);
+    const ti = await T(() => { const el = document.querySelector('.splash'); const sc = el.querySelector('.splashscrim'); const cs = getComputedStyle(sc);
+      const fb = parseFloat(el.style.getPropertyValue('--faceb')); const logo = el.querySelector('.logo canvas').getBoundingClientRect(); const sub = el.querySelector('.logosub')?.textContent;
+      const menu = el.querySelector('.menu').getBoundingClientRect();
+      return { portrait: el.classList.contains('portrait'), bg: cs.backgroundImage.slice(0, 60), fb, logoTop: logo.top, menuB: menu.bottom, menuR: menu.right, menuL: menu.left, sub }; });
+    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.2.1`,
+      ti.portrait && /^linear-gradient/.test(ti.bg) && ti.fb > 40 && ti.fb <= ti.logoTop + 30 && ti.menuB <= vh && ti.menuL >= 0 && ti.menuR <= vw && /BUILD 1\.2\.1/.test(ti.sub ?? ''), JSON.stringify(ti));
+    // fresh save: the welcome tip fits the phone and uses touch wording; every popup fits a 360 px screen
+    await startStory(p, T);
+    const tip = await T(() => { const el = document.querySelector('.tipbox'); const r = el.getBoundingClientRect(); return { open: getComputedStyle(el).display !== 'none', l: r.left, r: r.right, t: r.top, b: r.bottom, sw: el.scrollWidth, cw: el.clientWidth, txt: el.textContent }; });
+    check(`1.2.1 ${vw}x${vh}: the welcome popup on a fresh save fits the screen (no text cut off) and says to tap, not "hit [1]"`,
+      tip.open && tip.l >= 0 && tip.r <= vw && tip.t >= 0 && tip.b <= vh && tip.sw <= tip.cw + 1 && /Tap the STREAM tool/.test(tip.txt) && !/hit \[1\]/.test(tip.txt), JSON.stringify({ ...tip, txt: tip.txt.slice(0, 80) }));
+    await p.tap('.tipbox .go');
+    await settle(p, T);
+    if (vw === 360) {
+      const panels = [];
+      const measure = async (name) => { await p.waitForTimeout(250); panels.push([name, await T(() => { const el = [...document.querySelectorAll('.overlay .panel, .card.result, .tipbox')].find((e) => e.offsetParent !== null && getComputedStyle(e).display !== 'none'); if (!el) return null; const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, sw: el.scrollWidth, cw: el.clientWidth }; })]); };
+      const menuItem = async (cls) => { await p.tap('.mmenubtn'); await p.waitForTimeout(150); await p.tap(`.mmenu .${cls}`); };
+      await menuItem('mhelp'); await measure('help'); await p.tap('.overlay .panel .ptitle .x');
+      await menuItem('msettings'); await measure('settings'); await p.tap('.overlay .panel .ptitle .x');
+      await menuItem('mcontrols'); await measure('controls'); await p.tap('.overlay .panel .ptitle .x');
+      await menuItem('mclear'); await measure('clear-board confirm'); await p.tap('.panel.confirm .btn:not(.yes)').catch(async () => { await T(() => window.__numberz.hud.closeOverlay?.()); });
+      await T(() => window.__numberz.setPaused(true)); await measure('paused (no panel)');
+      await T(() => window.__numberz.setPaused(false));
+      await T(() => window.__numberz.hud.showStageComplete(window.__numberz.world, () => {})); await measure('level complete');
+      await T(() => window.__numberz.hud.closeOverlay?.());
+      await T(() => window.__numberz.hud.showResult({ time: 61, parts: 12, area: 30, stars: 2, par: { time: 90, parts: 10, area: 40 } }, { first: false, best: { time: 50, parts: 10, area: 30, stars: 3 }, isNew: { time: false, parts: false, area: false, stars: false } }, 'L1 SCORE')); await measure('level score card');
+      await T(() => window.__numberz.hud.hideResult());
+      const bad = panels.filter(([n, r]) => r && !(r.l >= 0 && r.r <= 360 && r.t >= 0 && r.b <= 740 && r.sw <= r.cw + 1));
+      check('1.2.1 360x740: help, settings, controls, clear-board confirm, level complete and the score card all fit the screen (no sideways overflow)',
+        bad.length === 0 && panels.filter(([, r]) => r).length >= 5, JSON.stringify(panels.map(([n, r]) => [n, r && [Math.round(r.l), Math.round(r.t), Math.round(r.r), Math.round(r.b)]])));
+    }
+    check(`1.2.1 ${vw}x${vh}: no page errors`, errs.length === 0, errs.slice(0, 2).join(' | '));
+    await ctx.close();
+  }
+
+  // ---- the game on a phone (390x844): ☰ menu, slim goal bar, shorter touch row, zoom-out, full screen, long-press delete
+  {
+    const vw = 390, vh = 844;
+    const { ctx, p, errs, T } = await openCtx(vw, vh);
+    await startStory(p, T);
+    await p.tap('.tipbox .go');
+    await settle(p, T);
+    const lay = await T(new Function(`${box} const tr = document.querySelector('.topright'); const tb = [...document.querySelectorAll('.touchbar button')].map(box);
+      return { compact: document.documentElement.classList.contains('compact'), topright: getComputedStyle(tr).display, brand: getComputedStyle(document.querySelector('.brand')).display,
+        bar: box(document.querySelector('.mbar')), goal: document.querySelector('.mgoal').textContent, menuBtn: box(document.querySelector('.mmenubtn')), tb, toolbar: box(document.querySelector('.toolbar')),
+        minScale: window.__numberz.camera.minScale };`));
+    check('1.2.1 phone: the 6 top buttons and the STAGE / CORNERS panels are replaced by one ☰ button and one slim goal bar (≤ 48 px)',
+      lay.compact && lay.topright === 'none' && lay.brand === 'none' && inView(lay.bar, vw, vh) && lay.bar.h <= 48 && lay.menuBtn.w >= 44 && lay.menuBtn.h >= 44,
+      JSON.stringify({ bar: lay.bar, menuBtn: lay.menuBtn }));
+    check('1.2.1 phone: the goal bar shows the stage, live count and the current target ("STAGE 1/3 · 0/4 ●○○○ · L1: …")', /^STAGE 1\/3\s*0\/\d+/.test(lay.goal) && /L1: 0 → \w+ PIN/.test(lay.goal), lay.goal);
+    check('1.2.1 phone: the touch row is shorter (44 px tall, ≥ 44 wide), on screen, clear of the goal bar and the toolbar',
+      lay.tb.length === 5 && lay.tb.every((b) => Math.round(b.h) === 44 && b.w >= 44 && inView(b, vw, vh) && !hit(b, lay.bar) && !hit(b, lay.toolbar)), JSON.stringify(lay.tb.map((b) => [Math.round(b.l), Math.round(b.t), Math.round(b.w), Math.round(b.h)])));
+    // ☰ menu
+    await p.tap('.mmenubtn');
+    await p.waitForTimeout(150);
+    const mm = await T(new Function(`${box} const m = document.querySelector('.mmenu'); return { open: m.classList.contains('open'), box: box(m), items: [...m.querySelectorAll('button')].filter((b) => b.style.display !== 'none').map((b) => ({ ...box(b), label: b.textContent })) };`));
+    check('1.2.1 phone: ☰ opens a dropdown with PAUSE, SETTINGS, HELP?, CONTROLS, FULL SCREEN, CLEAR BOARD (each ≥ 44 px, on screen)',
+      mm.open && inView(mm.box, vw, vh) && mm.items.map((i) => i.label).join('|') === 'PAUSE|SETTINGS|HELP?|⌨ CONTROLS|⛶ FULL SCREEN|CLEAR BOARD' && mm.items.every((i) => i.h >= 44 && inView(i, vw, vh)),
+      JSON.stringify({ open: mm.open, box: mm.box, items: mm.items.map((i) => `${i.label}:${Math.round(i.h)}`) }));
+    // a tap outside closes it and does nothing on the board
+    await p.tap('.toolbar .tool[data-tool="belt"]');
+    await p.waitForTimeout(100);
+    const toolAfterOutside = await T(() => window.__numberz.input.tool);
+    await p.tap('.mmenubtn'); await p.waitForTimeout(100);
+    const c0 = await T(() => window.__numberz.tileCenter(0, 4));
+    await p.touchscreen.tap(c0[0], c0[1]);
+    await p.waitForTimeout(120);
+    const out = await T(() => ({ open: document.querySelector('.mmenu').classList.contains('open'), route: window.__numberz.input.route.active }));
+    check('1.2.1 phone: tapping outside the open menu closes it (and that tap does not start anything on the board)', !out.open && !out.route, JSON.stringify({ ...out, toolAfterOutside }));
+    // PAUSE / RESUME
+    await p.tap('.mmenubtn'); await p.waitForTimeout(100); await p.tap('.mmenu .mpause'); await p.waitForTimeout(150);
+    const pz = await T(() => ({ paused: window.__numberz.paused, closed: !document.querySelector('.mmenu').classList.contains('open') }));
+    await p.tap('.mmenubtn'); await p.waitForTimeout(150);
+    const rl = await T(() => document.querySelector('.mmenu .mpause').textContent);
+    await p.tap('.mmenu .mpause'); await p.waitForTimeout(150);
+    const pz2 = await T(() => window.__numberz.paused);
+    check('1.2.1 phone: ☰ → PAUSE pauses (the item then reads RESUME and resumes)', pz.paused && pz.closed && rl === 'RESUME' && !pz2, JSON.stringify({ pz, rl, pz2 }));
+    // SETTINGS / HELP / CONTROLS / CLEAR BOARD (keeps its confirm)
+    const opened = [];
+    for (const [cls, kind] of [['msettings', 'settings'], ['mhelp', 'help'], ['mcontrols', 'controls']]) {
+      await p.tap('.mmenubtn'); await p.waitForTimeout(100); await p.tap(`.mmenu .${cls}`); await p.waitForTimeout(200);
+      opened.push([kind, await T(() => window.__numberz.hud.overlayName)]);
+      await p.tap('.overlay .panel .ptitle .x'); await p.waitForTimeout(150);
+    }
+    const n0 = await T(() => window.__numberz.world.buildings.size);
+    await p.tap('.mmenubtn'); await p.waitForTimeout(100); await p.tap('.mmenu .mclear'); await p.waitForTimeout(200);
+    const conf = await T(() => ({ kind: window.__numberz.hud.overlayName, n: window.__numberz.world.buildings.size }));
+    await T(() => window.__numberz.hud.closeOverlay?.());
+    check('1.2.1 phone: ☰ → SETTINGS / HELP? / CONTROLS open their panels; CLEAR BOARD asks first (nothing cleared yet)',
+      opened.every(([k, o]) => k === o) && conf.kind === 'confirm' && conf.n === n0, JSON.stringify({ opened, conf }));
+    // goal bar → the full goal list + corners; again → folded
+    await p.tap('.mgoal'); await p.waitForTimeout(200);
+    const gp = await T(new Function(`${box} const m = document.querySelector('.mpanel'); return { open: m.classList.contains('open'), box: box(m), rows: m.querySelectorAll('.checklist .crow').length, corners: !!m.querySelector('.card.side .urow'), levels: window.__numberz.world.levelCount, tbTop: Math.min(...[...document.querySelectorAll('.touchbar button')].map((b) => b.getBoundingClientRect().top)), scroll: m.scrollHeight > m.clientHeight + 1 };`));
+    check('1.2.1 phone: tapping the goal bar opens the full goal list and the corners (on screen, above the touch row)',
+      gp.open && gp.rows === gp.levels && gp.corners && inView(gp.box, vw, vh) && gp.box.b <= gp.tbTop, JSON.stringify(gp));
+    await p.tap('.mgoal'); await p.waitForTimeout(150);
+    check('1.2.1 phone: tapping it again folds it away', await T(() => !document.querySelector('.mpanel').classList.contains('open')));
+    // full screen: the API where it exists …
+    await p.tap('.mmenubtn'); await p.waitForTimeout(100); await p.tap('.mmenu .mfs'); await p.waitForTimeout(400);
+    const fs1 = await T(() => ({ sup: document.querySelector('.mmenu .mfs').dataset.fs, on: !!document.fullscreenElement, tip: getComputedStyle(document.querySelector('.tipbox')).display !== 'none' && /Home Screen/.test(document.querySelector('.tipbox').textContent) }));
+    let fsOff = null;
+    if (fs1.on) {
+      await p.tap('.mmenubtn'); await p.waitForTimeout(100);
+      const lbl = await T(() => document.querySelector('.mmenu .mfs').textContent);
+      await p.tap('.mmenu .mfs'); await p.waitForTimeout(400);
+      fsOff = { lbl, on: await T(() => !!document.fullscreenElement) };
+    }
+    if (fs1.tip) await p.tap('.tipbox .go');
+    check('1.2.1 phone: ☰ → FULL SCREEN uses the Fullscreen API where the browser has it (Chrome: standard); the item then reads EXIT FULL SCREEN and turns it off',
+      fs1.sup === 'standard' && fs1.on && fsOff?.lbl === '⛶ EXIT FULL SCREEN' && fsOff.on === false, JSON.stringify({ fs1, fsOff }));
+    // … and the Add to Home Screen tip where it doesn't (iPhone Safari has no element full screen)
+    await T(() => { for (const k of ['fullscreenEnabled', 'webkitFullscreenEnabled', 'webkitFullScreenEnabled']) Object.defineProperty(document, k, { value: false, configurable: true }); for (const k of ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestFullScreen']) Object.defineProperty(Element.prototype, k, { value: undefined, configurable: true }); });
+    await p.tap('.mmenubtn'); await p.waitForTimeout(100); await p.tap('.mmenu .mfs'); await p.waitForTimeout(300);
+    const fs2 = await T(new Function(`${box} const t = document.querySelector('.tipbox'); return { shown: getComputedStyle(t).display !== 'none', txt: t.textContent, box: box(t), on: !!document.fullscreenElement };`));
+    check('1.2.1 phone: without element full screen (iPhone Safari) the button shows "tap Share, then Add to Home Screen" (fits the screen)',
+      fs2.shown && /Share/.test(fs2.txt) && /Add to Home Screen/.test(fs2.txt) && !fs2.on && inView(fs2.box, vw, vh), JSON.stringify({ ...fs2, txt: fs2.txt.slice(0, 90) }));
+    if (fs2.shown) await p.tap('.tipbox .go');
+    const man = await T(async () => { const l = document.querySelector('link[rel="manifest"]'); const r = await fetch(l.href); const j = await r.json(); const ic = await fetch(j.icons[0].src); return { ok: r.ok, name: j.name, display: j.display, icon: ic.ok && (ic.headers.get('content-type') || '').includes('png'), apple: !!document.querySelector('link[rel="apple-touch-icon"]'), cap: document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content }; });
+    check('1.2.1: the web app manifest (Numberz, full screen / standalone) and its icons are served; Home Screen meta tags present', man.ok && man.name === 'Numberz' && /fullscreen|standalone/.test(man.display) && man.icon && man.apple && man.cap === 'yes', JSON.stringify(man));
+    // long-press in Delete mode removes a whole stream (one undo step), with a red cue during the hold
+    const ln = await T(() => { const W = window.__numberz.world; for (let x = 3; x <= 9; x++) W.place('belt', x, 6, 1, 3, true); return W.beltLine(6, 6).length; });
+    await T(() => { const c = window.__numberz.camera; c.scale = 34; c.x = 6.5; c.y = 6.5; });
+    await p.tap('.touchbar .tdel'); await p.waitForTimeout(100);
+    const cdp = await ctx.newCDPSession(p);
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i + 1 })) });
+    const h0 = await T(() => window.__numberz.input.history.size);
+    const [hx, hy] = await T(() => window.__numberz.tileCenter(6, 6));
+    await touch('touchStart', [[hx, hy]]);
+    await p.waitForTimeout(250);
+    const cue = await T(() => window.__numberz.input.hold?.tiles.length ?? 0);
+    await p.waitForTimeout(400);
+    await touch('touchEnd', []);
+    await p.waitForTimeout(100);
+    const lp = await T(() => { const W = window.__numberz.world; let left = 0; for (let x = 3; x <= 9; x++) if (W.get(x, 6)?.type === 'belt') left++; return { left, hist: window.__numberz.input.history.size }; });
+    check('1.2.1 phone: in Delete mode a ½ s long-press glows the stream red, then removes the WHOLE stream as one undo step', cue === ln && ln === 7 && lp.left === 0 && lp.hist === h0 + 1, JSON.stringify({ ln, cue, ...lp, h0 }));
+    await p.tap('.touchbar .tundo'); await p.waitForTimeout(150);
+    const back = await T(() => { const W = window.__numberz.world; let n = 0; for (let x = 3; x <= 9; x++) if (W.get(x, 6)?.type === 'belt') n++; return n; });
+    check('1.2.1 phone: one UNDO brings the whole stream back', back === 7, `${back}`);
+    await p.tap('.touchbar .tdel'); await p.waitForTimeout(100);
+    // zoom out: pinch all the way → the whole board fits; still ~60 fps with a big factory
+    await T(() => {
+      const w = window.__numberz.world;
+      w.clearFloor(); w.clearWells(); w.unlockAll(); // CPU on (Stage 1 keeps it off until L1), so the glitches stream
+      const vals = [7, 13, -2, 24, -37, 41, 58, -63, 79, 82, 96, -11, 5, 44, -90, 31, 66, 72, -19, 3];
+      for (let r = 0; r < 20; r++) {
+        const y = -30 + r * 3;
+        w.addWell(-40, y, vals[r]);
+        for (let x = -39; x < -3; x++) w.place('belt', x, y, 1, 3, true);
+        w.addWell(40, y + 1, -vals[r]);
+        for (let x = 39; x > 3; x--) w.place('belt', x, y + 1, 3, 1, true);
+      }
+      for (let i = 0; i < 60 * 80; i++) w.step();
+    });
+    const sx = vw / 2, sy = vh / 2;
+    for (let n = 0; n < 12; n++) { await touch('touchStart', [[sx - 150, sy], [sx + 150, sy]]); await touch('touchMove', [[sx - 100, sy], [sx + 100, sy]]); await touch('touchMove', [[sx - 20, sy], [sx + 20, sy]]); await touch('touchEnd', []); }
+    await T(() => { const c = window.__numberz.camera; c.x = 0; c.y = 0; });
+    await p.waitForTimeout(1500);
+    const z = await T(async () => { const c = window.__numberz.camera; const fps = await new Promise((res) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 3000) requestAnimationFrame(f); else res(n / ((performance.now() - t0) / 1000)); }; requestAnimationFrame(f); });
+      return { scale: c.scale, min: c.minScale, board: 96 * c.scale, fps, tokens: window.__numberz.world.tokenCount() }; });
+    check('1.2.1 phone: pinching all the way out shows the whole 96×96 board (limit from board size and screen, not a fixed 18)', Math.abs(z.scale - z.min) < 1e-6 && z.board <= vw && z.min < 18, `scale ${z.scale.toFixed(2)} px/tile → board ${z.board.toFixed(0)} px wide`);
+    check('1.2.1 phone: fully zoomed out over a big factory it still runs at ~60 fps', z.tokens >= 1000 && z.fps >= 55, `${z.tokens} tokens at ${z.fps.toFixed(0)} fps`);
+    await cdp.detach();
+    check('1.2.1 phone 390x844: no page errors', errs.length === 0, errs.slice(0, 2).join(' | '));
+    await ctx.close();
+  }
+
+  // ---- phone on its side (844x390): compact too, everything on screen and clear
+  {
+    const vw = 844, vh = 390;
+    const { ctx, p, errs, T } = await openCtx(vw, vh);
+    await startStory(p, T);
+    await p.tap('.tipbox .go');
+    await settle(p, T);
+    const L = await T(new Function(`${box} return { compact: document.documentElement.classList.contains('compact'), bar: box(document.querySelector('.mbar')), tb: [...document.querySelectorAll('.touchbar button')].map(box), toolbar: box(document.querySelector('.toolbar')) };`));
+    await p.tap('.mmenubtn'); await p.waitForTimeout(150);
+    const mb = await T(new Function(`${box} return [...document.querySelectorAll('.mmenu button')].filter((b) => b.style.display !== 'none').map(box);`));
+    check('1.2.1 844x390: compact layout; goal bar, touch row (44 px) and every ☰ item on screen without overlaps',
+      L.compact && inView(L.bar, vw, vh) && L.bar.h <= 48 && L.tb.every((b) => Math.round(b.h) === 44 && inView(b, vw, vh) && !hit(b, L.bar) && !hit(b, L.toolbar)) && mb.length === 6 && mb.every((b) => inView(b, vw, vh) && b.h >= 44),
+      JSON.stringify({ bar: L.bar, tb0: L.tb[0], m: mb.map((b) => Math.round(b.b)) }));
+    check('1.2.1 844x390: no page errors', errs.length === 0, errs.slice(0, 2).join(' | '));
+    await ctx.close();
+  }
+
+  // ---- desktop (1280x800, mouse): unchanged
+  {
+    const { ctx, p, errs, T } = await openCtx(1280, 800, false, false);
+    await p.click('.splash .story');
+    await p.waitForTimeout(700);
+    await T(() => document.querySelector('.tipbox .go')?.click());
+    await settle(p, T);
+    const d = await T(() => ({ compact: document.documentElement.classList.contains('compact'), touch: document.documentElement.classList.contains('touch'), tr: getComputedStyle(document.querySelector('.topright')).display,
+      btns: [...document.querySelectorAll('.topright .btnrow button')].map((b) => b.textContent), mbar: getComputedStyle(document.querySelector('.mbar')).display, brand: getComputedStyle(document.querySelector('.brand')).visibility,
+      minScale: window.__numberz.camera.minScale, tip: document.querySelector('.tipbox').textContent }));
+    check('1.2.1 desktop 1280x800: unchanged — the 6 top buttons and panels, no ☰ / goal bar, mouse zoom limit still 18',
+      !d.compact && !d.touch && d.tr !== 'none' && d.btns.length === 6 && d.mbar === 'none' && d.brand !== 'hidden' && d.minScale === 18, JSON.stringify(d).slice(0, 300));
+    check('1.2.1 desktop: no page errors', errs.length === 0, errs.slice(0, 2).join(' | '));
+    await ctx.close();
+  }
 }
 
 // ---------------------------------------------------------------- stress: hundreds of tokens (negatives too)

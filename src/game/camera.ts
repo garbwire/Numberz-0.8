@@ -13,6 +13,8 @@ export class Camera {
   scale = 56;
   width = 800; // canvas CSS pixels
   height = 600;
+  /** v1.2.1: the zoom-out limit (touch lowers it so a pinch can show the whole board; mouse keeps MIN_SCALE). */
+  minScale = MIN_SCALE;
 
   worldToScreen(wx: number, wy: number): [number, number] {
     return [(wx - this.x) * this.scale + this.width / 2, (wy - this.y) * this.scale + this.height / 2];
@@ -33,7 +35,7 @@ export class Camera {
   /** Zoom around a screen point so the spot under the mouse stays put. */
   zoomAt(sx: number, sy: number, factor: number): void {
     const [wx, wy] = this.screenToWorld(sx, sy);
-    this.scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, this.scale * factor));
+    this.scale = Math.min(MAX_SCALE, Math.max(this.minScale, this.scale * factor));
     const [nx, ny] = this.screenToWorld(sx, sy);
     this.x += wx - nx;
     this.y += wy - ny;
@@ -53,7 +55,9 @@ export class Camera {
  * At very small windows the box is given a minimum size so the centre still exists.
  * v1.2: on a narrow portrait screen the panels cover the top instead: the centre is mid-width, below them.
  */
-export function visiblePlayAreaCenter(width: number, height: number, ui: number): [number, number] {
+export function visiblePlayAreaCenter(width: number, height: number, ui: number, compact = false): [number, number] {
+  // v1.2.1 phones (compact layout): a 44 px goal bar on top, the touch row + toolbar + status line at the bottom
+  if (compact) { const top = 56, bottom = height - (26 * ui + 8 + 70 + 56); return [width / 2, (top + Math.max(top + 80, bottom)) / 2]; }
   const left = 0;
   const right = width - (14 + 330 * ui);
   const top = 12 + 48 * ui;

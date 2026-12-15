@@ -21,6 +21,9 @@ export const TAP_SLOP = 10;
 /** A touch held longer than this (ms) without moving is not a tap (a "quick tap" only). */
 export const TAP_MS = 500;
 
+/** v1.2.1: in Delete mode, holding a finger still on a stream this long (ms) deletes the whole stream. */
+export const HOLD_MS = 500;
+
 export type GestureEvent =
   | { kind: 'tap'; x: number; y: number }
   | { kind: 'pan'; dx: number; dy: number }
@@ -82,6 +85,9 @@ export class Gestures {
     if (this.pts.size >= 2) this.resetPinch();
     return [];
   }
+
+  /** v1.2.1: a long-press did its job: this gesture must not end in a tap. */
+  consume() { if (this.pts.size) this.multi = true; }
 
   /** pointercancel (the browser took the touch over): drop it, never a tap. */
   cancel(id: number) { this.pts.delete(id); this.multi = true; if (this.pts.size >= 2) this.resetPinch(); }

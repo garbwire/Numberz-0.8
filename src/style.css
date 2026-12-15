@@ -405,3 +405,60 @@ html.touch input[type=range] { height: 32px; }
 /* touch: hint boxes never swallow a tap meant for the board (only their ✕ is tappable) */
 html.touch .navnote, html.touch .tooltip { pointer-events: none !important; }
 html.touch .navnote .x { pointer-events: auto !important; }
+
+/* ---------- v1.2.1: phone layout (html.compact = touch + a phone-size screen): ☰ menu + one slim goal bar ---------- */
+.mbar, .mmenu, .mpanel { display: none; }
+html.compact .topright, html.compact .brand { display: none !important; }
+html.compact .mbar {
+  position: absolute; z-index: 4; display: flex; gap: 6px; align-items: stretch;
+  top: calc(6px + env(safe-area-inset-top, 0px)); left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); height: 44px;
+}
+.mgoal {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 44px;
+  font-family: var(--mono); font-size: 12px; letter-spacing: 1px; color: var(--green); text-align: left; white-space: nowrap; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--green-dim); border-radius: 10px; cursor: pointer; touch-action: manipulation;
+}
+.mgoal.on { border-color: var(--green); }
+.mgoal .gl { font-weight: 700; flex: none; }
+.mgoal .gc { color: var(--green-dim); flex: none; }
+.mgoal .gdots { display: flex; gap: 3px; flex: none; }
+.mgoal .gdot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.mgoal .gt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #d9ffe8; }
+.mgoal .gchev { flex: none; color: var(--green-dim); }
+.mmenubtn {
+  flex: none; width: 44px; height: 44px; font-size: 22px; line-height: 1; color: var(--green); font-family: var(--mono);
+  background: var(--panel); border: 1px solid var(--green-dim); border-radius: 10px; cursor: pointer; touch-action: manipulation;
+}
+.mmenubtn.on { background: rgba(0, 255, 102, .16); border-color: var(--green); }
+.mmenubtn.paused { color: var(--warn); border-color: var(--warn); }
+html.compact .mmenu.open {
+  position: absolute; z-index: 7; display: flex; flex-direction: column; gap: 6px; padding: 8px; width: min(240px, calc(100vw - 16px));
+  top: calc(56px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px));
+  max-height: calc(100vh - 70px); overflow: auto;
+  background: rgba(0, 6, 3, .97); border: 1px solid var(--green); border-radius: 12px;
+}
+html.compact .mmenu .mitem { min-height: 44px; font-size: 13px; text-align: left; }
+html.compact .mpanel.open {
+  position: absolute; z-index: 4; display: flex; flex-direction: column; gap: 6px; overflow: auto; overscroll-behavior: contain;
+  left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); top: 56px; max-height: 60vh;
+}
+html.compact .mpanel .card { padding: 8px 10px; }
+html.compact .mpanel .fold { display: none; }
+html.compact .toasts { top: calc(58px + env(safe-area-inset-top, 0px)); transform: none; }
+/* a shorter touch row on phones: 44 px tall, icon + label side by side */
+.touchbar.short button.tbtn { height: var(--tsh, 44px); }
+.touchbar.short button.tbtn b { font-size: 17px; }
+.touchbar.short button.tbtn small { font-size: 7px; }
+/* the first-visit tip and other popups always fit a phone screen (wrap, never wider than the screen) */
+html.compact .tipbox { transform: translateX(-50%); width: auto; max-width: min(600px, calc(100vw - 16px)); min-width: min(320px, calc(100vw - 16px));
+  top: calc(58px + env(safe-area-inset-top, 0px)); padding: 12px 14px; font-size: 14px; line-height: 1.45; max-height: calc(100vh - 80px); overflow: auto; overflow-wrap: anywhere; }
+html.compact .tipbox .tiphead { font-size: 16px; letter-spacing: 2px; }
+html.compact .tipbox ul { padding-left: 18px; margin: 6px 0; }
+html.compact .panel { overflow-wrap: anywhere; max-width: calc(100vw - 16px); }
+html.compact .overlay .panel { transform: none; max-height: calc(100vh - 16px); }
+html.compact .overlay.nobg .panel { margin: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px 8px; max-height: calc(100vh - 16px); }
+/* v1.2.1: portrait title screen: no dark cloud over the cat's face; the tint starts below it (behind the logo + menu).
+   Landscape keeps the 1.1.1 scrim. --faceb = the face's bottom edge on screen (set by hud.ts). */
+.splash.portrait .splashscrim {
+  background: linear-gradient(to bottom, rgba(0,0,0,0) 0, rgba(0,0,0,0) var(--faceb, 40%), rgba(0,0,0,.42) calc(var(--faceb, 40%) + 60px), rgba(0,0,0,.55) 100%);
+}
