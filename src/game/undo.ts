@@ -72,6 +72,8 @@ export class UndoHistory {
   get size() { return this.done.length; }
   /** Anything to undo on this board (the UNDO button greys out otherwise). */
   canUndoOn(w: World) { return this.canUndo && !!this.board && this.board.w === w && this.board.stage === w.stage && this.board.mode === w.mode; }
+  /** v1.2: anything to redo on this board (the touch REDO button greys out otherwise). */
+  canRedoOn(w: World) { return this.canRedo && !!this.board && this.board.w === w && this.board.stage === w.stage && this.board.mode === w.mode; }
 
   /** A different board (new game, next stage, sandbox, loaded save) starts a fresh history. */
   private sync(w: World) {

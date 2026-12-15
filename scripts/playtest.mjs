@@ -337,8 +337,8 @@ await page.keyboard.press('Enter');
 await page.waitForTimeout(400);
 const access = await N(() => localStorage.getItem('numberz.access.v1'));
 check('"Sunday" (spaces ignored) opens the menu and is remembered on this device', access === 'ok', String(access));
-const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.1.1'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
-check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.1.1", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
+const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.2'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
+check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.2", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
 check('1.0: main menu buttons are all the same width and height', splash.sizes.length >= 3 && splash.sizes.every((b) => b.w === splash.sizes[0].w && b.h === splash.sizes[0].h && b.w >= 300 && b.h >= 60), JSON.stringify(splash.sizes));
 await shot('r11-n02-splash-menu.png');
 // ---------------------------------------------------------------- 1.1.1: looping background video on the title screen
@@ -1383,6 +1383,158 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
   await view(0.5, 0.5, 9);
   await page.waitForTimeout(300);
   await shot('r11-sandbox-negative-wells-board.png');
+}
+
+// ---------------------------------------------------------------- 1.2: phone / tablet touch controls (simulated touch in Chrome)
+{
+  const sizes = [[390, 844, true], [844, 390, true], [768, 1024, true], [1280, 800, false]];
+  for (const [vw, vh, mobile] of sizes) {
+    const tctx = await browser.newContext({ viewport: { width: vw, height: vh }, hasTouch: true, isMobile: mobile, deviceScaleFactor: 1 });
+    await tctx.addInitScript(() => { localStorage.setItem('numberz.access.v1', 'ok'); });
+    const tp = await tctx.newPage();
+    const terr = [];
+    tp.on('pageerror', (e) => terr.push(e.message));
+    const T = (fn, arg) => tp.evaluate(fn, arg);
+    const tag = `${vw}x${vh}`;
+    await tp.goto(new URL('/?seed=42', url).href);
+    await tp.waitForSelector('.splash .menu');
+    await tp.tap('.splash .story');
+    await tp.waitForTimeout(700);
+    await T(() => document.querySelector('.tipbox .go')?.click());
+    await T(() => window.__numberz.skipDrawout());
+    await tp.waitForFunction(() => !window.__numberz.drawout && !window.__numberz.camAnim, null, { timeout: 8000 }).catch(() => {});
+    await tp.waitForTimeout(300);
+    // the touch bar: shown, every button >= 44 px, clear of the toolbar, the top-right panels and the screen edges
+    const bar = await T(() => {
+      const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+      const tb = document.querySelector('.touchbar');
+      const btns = [...tb.querySelectorAll('button')].map(box);
+      const avoid = [document.querySelector('.toolbar'), ...document.querySelector('.topright').children].filter((e) => e.offsetParent !== null).map(box);
+      const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+      return { touch: document.documentElement.classList.contains('touch'), shown: getComputedStyle(tb).display !== 'none', labels: [...tb.querySelectorAll('button')].map((b) => b.textContent.replace(/\s+/g, ' ').trim()),
+        min: Math.min(...btns.map((b) => Math.min(b.w, b.h))), onScreen: btns.every((b) => b.l >= 0 && b.t >= 0 && b.r <= innerWidth && b.b <= innerHeight),
+        clear: btns.every((b) => avoid.every((a) => !hit(a, b))), layout: tb.dataset.layout };
+    });
+    check(`1.2 ${tag}: touch buttons ROTATE / T / DELETE / UNDO / REDO shown, >= 44 px, on screen, clear of the toolbar and panels`,
+      bar.touch && bar.shown && bar.labels.length === 5 && /ROTATE/.test(bar.labels[0]) && /^T/.test(bar.labels[1]) && /DELETE/.test(bar.labels[2]) && /UNDO/.test(bar.labels[3]) && /REDO/.test(bar.labels[4]) && bar.min >= 44 && bar.onScreen && bar.clear,
+      `${bar.labels.join(' | ')} min ${bar.min} ${bar.layout}`);
+    const page0 = await T(() => ({ sx: scrollX, sy: scrollY, ta: getComputedStyle(document.querySelector('#floor')).touchAction, help: document.querySelector('.navnote')?.textContent ?? '' }));
+    check(`1.2 ${tag}: the board canvas is touch-action: none (no page scroll / zoom), the nav note says drag / pinch`, page0.ta === 'none' && /Drag/.test(page0.help) && /Pinch/.test(page0.help), JSON.stringify(page0));
+    await tp.tap('.navnote .x');
+    await tp.waitForTimeout(150);
+    check(`1.2 ${tag}: the nav note's ✕ closes it with a tap`, await T(() => !window.__numberz.hud.navOpen));
+    // aim the camera so the stream from the ring tail down to the CPU pin sits on open board
+    const info = await T(() => { const W = window.__numberz.world; const ring = [...W.buildings].filter((b) => b.type === 'belt' && b.auto).map((b) => [b.x, b.y]); return { pin: W.pins[0], ring }; });
+    const tail = info.ring.filter(([x]) => x === info.pin.x).sort((a, b) => b[1] - a[1])[0];
+    await T(([px, py, ty]) => { const c = window.__numberz.camera; const span = py - ty + 1; c.scale = Math.max(18, Math.min(34, (c.height * 0.4) / span)); c.x = px + 0.5; c.y = (py + ty + 1) / 2; }, [info.pin.x, info.pin.y, tail[1]]);
+    await tp.waitForTimeout(150);
+    const tcT = (x, y) => T(([x, y]) => window.__numberz.tileCenter(x, y), [x, y]);
+    const onBoard = (p) => T(([x, y]) => document.elementFromPoint(x, y)?.id === 'floor', p);
+    await tp.tap('.toolbar .tool[data-tool="belt"]');
+    const a = await tcT(tail[0], tail[1]), b = await tcT(info.pin.x, info.pin.y);
+    const free = (await onBoard(a)) && (await onBoard(b));
+    await tp.touchscreen.tap(a[0], a[1]);
+    await tp.waitForTimeout(80);
+    const r1 = await T(() => { const i = window.__numberz.input; return { tool: i.tool, wp: i.route.waypoints(), msg: document.querySelector('.status')?.textContent ?? '' }; });
+    await tp.touchscreen.tap(b[0], b[1]);
+    await tp.waitForTimeout(2400); // let the tapped tool's tooltip fade (touch tips show for 2.2 s)
+    const r2 = await T(() => { const i = window.__numberz.input; const c = i.routeCheck; const el = document.querySelector('.routeconfirm'); const ok = el.querySelector('.ok'); const r = el.getBoundingClientRect();
+      return { wp: i.route.waypoints(), valid: c?.valid, cells: c?.cells.length, shown: getComputedStyle(el).display !== 'none', okOn: !ok.disabled, w: Math.round(r.width), h: Math.round(r.height), onScreen: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight }; });
+    check(`1.2 ${tag}: tap a start then an end: a green preview of the stream with a floating ✓ / ✗`,
+      free && r1.tool === 'belt' && r1.wp.length === 1 && r2.wp.length === 2 && r2.valid === true && r2.cells === info.pin.y - tail[1] + 1 && r2.shown && r2.okOn && r2.onScreen && r2.h >= 44,
+      `${JSON.stringify(r1.wp)} → ${JSON.stringify(r2)}`);
+    await tp.screenshot({ path: path.join(outDir, `r12-${tag}.png`) }); console.log(`  screenshot r12-${tag}.png`);
+    if (vw === 390) {
+      // ✗ drops the plan and builds nothing
+      const n0 = await T(() => window.__numberz.world.buildings.size);
+      await tp.tap('.routeconfirm .no');
+      await tp.waitForTimeout(150);
+      const x1 = await T(() => ({ n: window.__numberz.world.buildings.size, act: window.__numberz.input.route.active, shown: getComputedStyle(document.querySelector('.routeconfirm')).display !== 'none' }));
+      check('1.2: ✗ cancels the planned stream (nothing built, ✓ / ✗ gone)', x1.n === n0 && !x1.act && !x1.shown, JSON.stringify(x1));
+      // an invalid plan (starting on the CPU) is red and ✓ is disabled
+      const cpu = await tcT(0, 0);
+      await tp.touchscreen.tap(cpu[0], cpu[1]); await tp.waitForTimeout(80);
+      await tp.touchscreen.tap(a[0], a[1]); await tp.waitForTimeout(250);
+      const bad = await T(() => { const i = window.__numberz.input; const c = i.routeCheck; const ok = document.querySelector('.routeconfirm .ok'); return { valid: c?.valid, reason: c?.reason, dis: ok.disabled, msg: document.querySelector('.status')?.textContent ?? '' }; });
+      await tp.screenshot({ path: path.join(outDir, 'r12-390x844-invalid.png') }); console.log('  screenshot r12-390x844-invalid.png');
+      check('1.2: an invalid plan (from the CPU) shows red with ✓ disabled and says why', bad.valid === false && bad.dis && /CPU/.test(bad.reason ?? '') , JSON.stringify(bad));
+      await tp.tap('.routeconfirm .no');
+      // re-plan and ✓: one stream, one undo step
+      await tp.touchscreen.tap(a[0], a[1]); await tp.waitForTimeout(80);
+      await tp.touchscreen.tap(b[0], b[1]); await tp.waitForTimeout(250);
+      const h0 = await T(() => window.__numberz.input.history.size);
+      await tp.tap('.routeconfirm .ok');
+      await tp.waitForTimeout(250);
+      const built = await T(([x, y0, y1]) => { const W = window.__numberz.world; let n = 0; for (let y = y0; y <= y1; y++) if (W.get(x, y)?.type === 'belt') n++; return { n, hist: window.__numberz.input.history.size, act: window.__numberz.input.route.active }; }, [info.pin.x, tail[1] + 1, info.pin.y - 1]);
+      check('1.2: ✓ builds the whole planned stream as ONE undo step', built.n === info.pin.y - tail[1] - 1 && built.hist === h0 + 1 && !built.act, JSON.stringify({ ...built, h0 }));
+      await tp.screenshot({ path: path.join(outDir, 'r12-390x844-built.png') }); console.log('  screenshot r12-390x844-built.png');
+      await tp.tap('.touchbar .tundo'); await tp.waitForTimeout(200);
+      const und = await T(([x, y0, y1]) => { const W = window.__numberz.world; let n = 0; for (let y = y0; y <= y1; y++) if (W.get(x, y)?.type === 'belt' && !W.get(x, y).auto) n++; return n; }, [info.pin.x, tail[1] + 1, info.pin.y - 1]);
+      check('1.2: one tap on UNDO takes the whole stream back', und === 0, `${und} left`);
+      await tp.tap('.touchbar .tredo'); await tp.waitForTimeout(200);
+      const red = await T(([x, y0, y1]) => { const W = window.__numberz.world; let n = 0; for (let y = y0; y <= y1; y++) if (W.get(x, y)?.type === 'belt') n++; return n; }, [info.pin.x, tail[1] + 1, info.pin.y - 1]);
+      check('1.2: REDO puts it back', red === info.pin.y - tail[1] - 1, `${red}`);
+      // DELETE mode: tap a stream square to remove it
+      await tp.tap('.touchbar .tdel'); await tp.waitForTimeout(100);
+      const mid = await tcT(info.pin.x, info.pin.y - 2);
+      await tp.touchscreen.tap(mid[0], mid[1]); await tp.waitForTimeout(150);
+      const del = await T(([x, y]) => ({ dm: window.__numberz.input.deleteMode, gone: window.__numberz.world.get(x, y)?.type !== 'belt', on: document.querySelector('.touchbar .tdel').classList.contains('on') }), [info.pin.x, info.pin.y - 2]);
+      check('1.2: DELETE button arms delete mode and a tap removes that building', del.dm && del.gone && del.on, JSON.stringify(del));
+      await tp.tap('.touchbar .tdel'); await tp.waitForTimeout(100);
+      // tools: tap the toolbar, then a square (unlock everything for this check)
+      await T(() => { window.__numberz.world.unlockAll(); });
+      await tp.waitForTimeout(100);
+      await tp.tap('.toolbar .tool[data-tool="adder"]');
+      const spot = [info.pin.x + 3, info.pin.y - 4];
+      const sp = await tcT(spot[0], spot[1]);
+      const spFree = await onBoard(sp);
+      const before = await T(([x, y]) => window.__numberz.world.get(x, y)?.type ?? null, spot);
+      await tp.touchscreen.tap(sp[0], sp[1]); await tp.waitForTimeout(150);
+      const pl = await T(([x, y]) => ({ tool: window.__numberz.input.tool, t: window.__numberz.world.get(x, y)?.type ?? null, dir: window.__numberz.world.get(x, y)?.dir }), spot);
+      await tp.tap('.touchbar .rot'); await tp.waitForTimeout(100);
+      const rot = await T(([x, y]) => window.__numberz.world.get(x, y)?.dir, spot);
+      check('1.2: tap a tool, then a square, places it; ROTATE turns it', spFree && before === null && pl.tool === 'adder' && pl.t === 'adder' && rot !== pl.dir, JSON.stringify({ spFree, before, pl, rot }));
+      await tp.keyboard.press('Escape');
+      // one-finger drag pans; a two-finger pinch zooms around its centre (raw CDP touch events)
+      const cdp = await tctx.newCDPSession(tp);
+      const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i + 1 })) });
+      const c0 = await T(() => { const c = window.__numberz.camera; return { x: c.x, y: c.y, s: c.scale }; });
+      const sx = Math.round(vw / 2), sy = Math.round(vh * 0.45);
+      await touch('touchStart', [[sx, sy]]);
+      for (let k = 1; k <= 8; k++) { await touch('touchMove', [[sx + k * 10, sy + k * 5]]); await tp.waitForTimeout(16); }
+      await touch('touchEnd', []);
+      await tp.waitForTimeout(100);
+      const c1 = await T(() => { const c = window.__numberz.camera; return { x: c.x, y: c.y, s: c.scale, wp: window.__numberz.input.route.waypoints().length }; });
+      const dxw = (c0.x - c1.x) * c0.s, dyw = (c0.y - c1.y) * c0.s;
+      check('1.2: a one-finger drag pans the board by the finger distance (and is not a tap)', Math.abs(dxw - 80) < 3 && Math.abs(dyw - 40) < 3 && c1.s === c0.s && c1.wp === 0, `moved ${dxw.toFixed(1)}, ${dyw.toFixed(1)} px`);
+      const under = await T(([x, y]) => window.__numberz.camera.screenToWorld(x, y), [sx, sy]);
+      await touch('touchStart', [[sx - 40, sy], [sx + 40, sy]]);
+      for (let k = 1; k <= 8; k++) { await touch('touchMove', [[sx - 40 - k * 5, sy], [sx + 40 + k * 5, sy]]); await tp.waitForTimeout(16); }
+      await touch('touchEnd', []);
+      await tp.waitForTimeout(100);
+      const c2 = await T(([x, y]) => ({ s: window.__numberz.camera.scale, w: window.__numberz.camera.screenToWorld(x, y) }), [sx, sy]);
+      const want = Math.min(130, c1.s * 160 / 80);
+      const drift = Math.hypot(c2.w[0] - under[0], c2.w[1] - under[1]) * c2.s;
+      check('1.2: a pinch zooms around the pinch centre (fingers 80 → 160 px apart ≈ 2× zoom)', Math.abs(c2.s - want) < 0.5 && drift < 2, `scale ${c1.s.toFixed(1)} → ${c2.s.toFixed(1)} (want ${want.toFixed(1)}), centre drift ${drift.toFixed(2)} px`);
+      for (let n = 0; n < 6; n++) { await touch('touchStart', [[sx - 10, sy], [sx + 10, sy]]); await touch('touchMove', [[sx - 150, sy], [sx + 150, sy]]); await touch('touchEnd', []); }
+      const cmax = await T(() => window.__numberz.camera.scale);
+      check('1.2: pinch zoom stops at the same zoom limit as the mouse wheel', cmax <= 130 + 1e-6 && cmax >= 129, `${cmax}`);
+      const sc = await T(() => ({ sx: scrollX, sy: scrollY, vv: visualViewport?.scale ?? 1 }));
+      check('1.2: no page scroll or browser zoom after drags and pinches', sc.sx === 0 && sc.sy === 0 && sc.vv === 1, JSON.stringify(sc));
+      // help + controls mention touch
+      await tp.tap('.topright button:has-text("HELP?")');
+      await tp.waitForTimeout(250);
+      const helpTxt = await T(() => document.querySelector('.panel')?.textContent ?? '');
+      check('1.2: HOW TO PLAY on a touch device explains the touch controls', /TOUCH/i.test(helpTxt) && /✓/.test(helpTxt) && /[Pp]inch/.test(helpTxt), helpTxt.slice(0, 120));
+      await tp.screenshot({ path: path.join(outDir, 'r12-390x844-help.png') }); console.log('  screenshot r12-390x844-help.png');
+      await cdp.detach();
+    }
+    check(`1.2 ${tag}: no page errors in the touch run`, terr.length === 0, terr.slice(0, 2).join(' | '));
+    await tctx.close();
+  }
+  // mouse / keyboard (no touch): the touch bar stays hidden
+  const dk = await N(() => ({ touch: document.documentElement.classList.contains('touch'), bar: getComputedStyle(document.querySelector('.touchbar')).display }));
+  check('1.2: with mouse and keyboard only, no touch buttons are shown', !dk.touch && dk.bar === 'none', JSON.stringify(dk));
 }
 
 // ---------------------------------------------------------------- stress: hundreds of tokens (negatives too)

@@ -12,6 +12,12 @@
  *  Q                        copy the hovered tool exactly: type, facing, T mode (v0.8)
  *  Wormhole (v0.9)          click the entrance square, then a lit square 1–4 ahead for the exit (Esc / right-click cancels)
  *  ↑↑↓↓←→←→ A B (v1.1)      the Konami code opens the hidden calculator (each key still does its normal job on the way)
+ *
+ * Touch (v1.2, see touch.ts; mouse and keyboard work exactly as before):
+ *  One finger drag          pan                 Pinch                   zoom around the pinch centre
+ *  Tap (Stream armed)       start square, then end square → route preview; more taps add bends; ✓ builds / ✗ cancels
+ *  Tap (tool armed)         place it            Tap (delete on)         remove what is there
+ *  Tap (nothing armed)      select a machine (the on-screen ROTATE / T buttons then act on it)
  */
 import { konamiStep, type KeyPress } from './calc';
 import { Camera } from './camera';
@@ -19,6 +25,7 @@ import { dirBetween, opposite, rotateCW, type Dir } from './dirs';
 import type { ToolId } from './types';
 import { CORNER_SHORT, HAS_MODE, TOOL_INFO, TOOL_ORDER, UPGRADES, World, tierLabel, unlockSource } from './world';
 import type { Building } from './types';
+import { Gestures, TapRoute, checkRoute, type RouteCheck } from './touch';
 import { UndoHistory } from './undo';
 
 export interface InputHooks {
@@ -39,6 +46,7 @@ export interface InputHooks {
   escInfo?(): EscInfo;
   closePanel?(): void;    // Esc: close the open Settings / tip
   openSettings?(): void;  // Esc with nothing else to do
+  onTouch?(): void;       // v1.2: a finger touched the board (show the touch buttons)
 }
 
 export interface EscInfo { splash: boolean; level: boolean; modal: boolean; panel: boolean }
@@ -109,6 +117,9 @@ export class Input {
   private wormAt: { x: number; y: number; dir: Dir } | null = null;
   /** Undo / redo history of the player's edits (v0.8). */
   history = new UndoHistory();
+  /** v1.2: touch gestures (taps, pans, pinches) and the tap-to-route stream being planned. */
+  gestures = new Gestures();
+  route = new TapRoute();
 
   private canvas: HTMLCanvasElement;
   private cam: Camera;
@@ -119,7 +130,8 @@ export class Input {
     this.canvas = canvas; this.cam = cam; this.world = world; this.hooks = hooks;
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     window.addEventListener('pointermove', (e) => this.move(e));
-    window.addEventListener('pointerup', () => this.up());
+    window.addEventListener('pointerup', (e) => this.up(e));
+    window.addEventListener('pointercancel', (e) => { if (e.pointerType === 'touch') this.gestures.cancel(e.pointerId); else this.up(e); });
     canvas.addEventListener('pointerleave', () => { if (this.mode === 'none') this.hover = null; });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => {
@@ -138,6 +150,7 @@ export class Input {
   private konami: KeyPress[] = [];
 
   selectTool(t: ToolId | null) {
+    this.touchPlaced = null;
     if (t && !this.world().isUnlocked(t)) {
       const w = this.world();
       if (w.sandbox?.disabled.includes(t)) this.hooks.onDenied(`${TOOL_INFO[t].label} IS OFF IN THIS SANDBOX`);
@@ -145,11 +158,12 @@ export class Input {
       return;
     }
     this.cancelWorm();
+    this.route.cancel();
     this.tool = this.tool === t ? null : t;
     this.deleteMode = false;
     if (this.tool) this.selected = null;
   }
-  toggleDelete() { this.cancelWorm(); this.deleteMode = !this.deleteMode; if (this.deleteMode) this.tool = null; }
+  toggleDelete() { this.cancelWorm(); this.route.cancel(); this.deleteMode = !this.deleteMode; if (this.deleteMode) this.tool = null; }
 
   /** The wormhole entrance still waiting for its exit (null if none, or if it was deleted / undone / got an exit). */
   get wormPending(): { x: number; y: number; dir: Dir } | null {
@@ -196,6 +210,7 @@ export class Input {
 
   private down(e: PointerEvent) {
     if (this.hooks.isModalOpen()) return;
+    if (e.pointerType === 'touch') { this.touchDown(e); return; }
     this.history.begin(this.world());
     this.canvas.setPointerCapture?.(e.pointerId);
     this.px = e.clientX; this.py = e.clientY;
@@ -233,6 +248,7 @@ export class Input {
   }
 
   private move(e: PointerEvent) {
+    if (e.pointerType === 'touch') { this.touchMove(e); return; }
     const dx = e.clientX - this.px, dy = e.clientY - this.py;
     this.px = e.clientX; this.py = e.clientY;
     if (e.target !== this.canvas && this.mode === 'none') return;
@@ -249,7 +265,8 @@ export class Input {
     }
   }
 
-  private up() {
+  private up(e?: PointerEvent) {
+    if (e?.pointerType === 'touch') { this.touchUp(e); return; }
     this.history.commit(this.world());
     // a click (not a drag) with no tool: select the chip under the cursor (R rotates it)
     if (this.mode === 'pan' && Math.hypot(this.px - this.downX, this.py - this.downY) < 5 && this.hover) {
@@ -371,7 +388,7 @@ export class Input {
       const info = this.hooks.escInfo?.() ?? { splash: false, level: false, modal: this.hooks.isModalOpen(), panel: false };
       const act = escAction(info, !!this.tool || this.deleteMode, !!this.selected);
       if (act === 'closeModal') this.hooks.closeOverlays();
-      else if (act === 'deselect') { this.cancelWorm(); this.tool = null; this.deleteMode = false; this.selected = null; }
+      else if (act === 'deselect') { this.cancelWorm(); this.route.cancel(); this.tool = null; this.deleteMode = false; this.selected = null; }
       else if (act === 'closePanel') this.hooks.closePanel?.();
       else if (act === 'openSettings') this.hooks.openSettings?.();
       return;
@@ -393,18 +410,7 @@ export class Input {
     if (['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) { this.keys.add(k); e.preventDefault(); return; }
     if (k === ' ' || k === 'p') { e.preventDefault(); this.hooks.togglePause(); return; }
     if (k === 'h' || k === '?' || k === 'f1') { e.preventDefault(); this.hooks.toggleHelp(); return; }
-    if (k === 'r') {
-      const w = this.world();
-      if (this.selected && !w.buildings.has(this.selected)) this.selected = null;
-      if (this.tool) { if (!this.wormPending) this.rot = rotateCW(this.rot); } // a half-built wormhole keeps its line
-      else {
-        this.history.begin(w);
-        if (this.selected && w.rotateAt(this.selected.x, this.selected.y)) { this.hooks.onEdit(); this.hooks.onSound?.('rotate'); }
-        else if (this.hover && w.rotateAt(...this.hover)) { this.hooks.onEdit(); this.hooks.onSound?.('rotate'); }
-        this.history.commit(w);
-      }
-      return;
-    }
+    if (k === 'r') { this.rotateAction(); return; }
     if (k === 'delete' || k === 'backspace') { this.toggleDelete(); return; }
     if (k === 'q') { this.pipette(); return; }
     if (k === 'f' || k === 'home') { this.cam.x = 0.5; this.cam.y = 0.5; return; }
@@ -412,10 +418,129 @@ export class Input {
     if (k === 'g') { this.hooks.toggleGoals?.(); return; }
     if (k === '=' || k === '+') { this.cam.zoomAt(this.cam.width / 2, this.cam.height / 2, 1.2); this.hooks.onNav?.('zoom'); return; }
     if (k === '-' || k === '_') { this.cam.zoomAt(this.cam.width / 2, this.cam.height / 2, 1 / 1.2); this.hooks.onNav?.('zoom'); return; }
-    if (k === 't') { const w = this.world(); this.history.begin(w); this.toggleMode(); this.history.commit(w); return; }
+    if (k === 't') { this.toggleModeAction(); return; }
     const t = TOOL_ORDER.find((id) => TOOL_INFO[id].key.toLowerCase() === k);
     if (t) this.selectTool(t);
   }
+
+  /** R (and the on-screen ROTATE button): turn the tool in hand, or the selected / hovered machine (one undo step). */
+  rotateAction() {
+    const w = this.world();
+    if (this.selected && !w.buildings.has(this.selected)) this.selected = null;
+    if (this.tool) { if (!this.wormPending) this.rot = rotateCW(this.rot); } // a half-built wormhole keeps its line
+    else {
+      this.history.begin(w);
+      if (this.selected && w.rotateAt(this.selected.x, this.selected.y)) { this.hooks.onEdit(); this.hooks.onSound?.('rotate'); }
+      else if (this.hover && w.rotateAt(...this.hover)) { this.hooks.onEdit(); this.hooks.onSound?.('rotate'); }
+      this.history.commit(w);
+    }
+  }
+  /** The machine the last touch tap just placed: the ROTATE button turns it (there is no hover ghost on touch). */
+  touchPlaced: Building | null = null;
+  /** The on-screen ROTATE button: turns the machine a tap just placed (and the tool in hand with it), else acts like R. */
+  touchRotate() {
+    const w = this.world();
+    const b = this.touchPlaced;
+    if (b && this.tool && w.buildings.has(b) && !this.wormPending) {
+      this.history.begin(w);
+      if (w.rotateAt(b.x, b.y)) { this.rot = b.dir; this.hooks.onEdit(); this.hooks.onSound?.('rotate'); }
+      this.history.commit(w);
+      return;
+    }
+    this.touchPlaced = null;
+    this.rotateAction();
+  }
+  /** T (and the on-screen T button), as one undo step. */
+  toggleModeAction() { const w = this.world(); this.history.begin(w); this.toggleMode(); this.history.commit(w); }
+
+  // ---------------------------------------------------------------- touch (v1.2)
+  private touchDown(e: PointerEvent) {
+    this.hooks.onTouch?.();
+    this.canvas.setPointerCapture?.(e.pointerId);
+    this.gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+  }
+  private touchMove(e: PointerEvent) {
+    for (const g of this.gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp)) {
+      if (g.kind === 'pan') { this.cam.panByPixels(g.dx, g.dy); this.hooks.onNav?.('move'); }
+      else if (g.kind === 'pinch') {
+        // the board follows the fingers: carry the old centre to the new one, then zoom around it
+        this.cam.panByPixels(g.dx, g.dy);
+        this.cam.zoomAt(g.cx, g.cy, g.factor); // same zoom limits as the wheel (Camera.zoomAt clamps)
+        this.hooks.onNav?.('zoom');
+      }
+    }
+  }
+  private touchUp(e: PointerEvent) {
+    for (const g of this.gestures.up(e.pointerId, e.timeStamp)) if (g.kind === 'tap') this.tapAt(g.x, g.y);
+  }
+
+  /** A quick tap on the board at screen point (sx, sy). */
+  tapAt(sx: number, sy: number) {
+    if (this.hooks.isModalOpen()) return;
+    const w = this.world();
+    const [tx, ty] = this.cam.tileAt(sx, sy);
+    this.hover = [tx, ty];
+    if (this.tool !== 'belt') this.route.cancel();
+    if (this.tool === 'belt') {
+      const r = this.route.tap([tx, ty]);
+      this.hooks.onSound?.('click');
+      if (r === 'start') this.hooks.onMode('TAP WHERE THE STREAM ENDS');
+      else if (r === 'cancel') this.hooks.onMode('STREAM START DROPPED');
+      else if (r === 'end' || r === 'bend' || r === 'unbend') {
+        const c = this.routeCheck;
+        this.hooks.onMode(c?.valid ? 'TAP ✓ TO BUILD · TAP A SQUARE TO BEND IT' : c?.reason ?? '');
+      }
+      return;
+    }
+    if (this.deleteMode) {
+      this.history.begin(w);
+      this.erase(tx, ty);
+      this.history.commit(w);
+      return;
+    }
+    if (this.tool) {
+      const before = w.get(tx, ty);
+      this.history.begin(w);
+      this.placeChip(tx, ty);
+      this.lastPlaced = null;
+      this.history.commit(w);
+      const now = w.get(tx, ty);
+      this.touchPlaced = now && now !== before && now.type !== 'belt' ? now : null;
+      return;
+    }
+    this.touchPlaced = null;
+    const b = w.get(tx, ty);
+    if (b && b.type !== 'hub' && b.type !== 'well' && b.type !== 'belt') { this.selected = b; this.hooks.onSound?.('click'); }
+    else this.selected = null;
+  }
+
+  /** The tap-route preview check (null when no route is being planned). */
+  get routeCheck(): RouteCheck | null {
+    if (this.tool !== 'belt' || !this.route.active) return null;
+    return checkRoute(this.world(), this.route.cells());
+  }
+
+  /** ✓: build the planned route exactly like a mouse drag through its waypoints, as ONE undo step. */
+  confirmRoute(): boolean {
+    const c = this.routeCheck;
+    if (!c || !this.route.ready || !c.valid) { this.hooks.onDenied(c?.reason || 'TAP A START AND AN END SQUARE'); return false; }
+    const w = this.world();
+    const wp = this.route.waypoints();
+    this.history.begin(w);
+    this.last = null;
+    const [sx, sy] = wp[0];
+    const on = w.get(sx, sy);
+    // starting ON a glitch or machine: the stream starts next to it, pulling from it (as with the mouse)
+    if (on && on.type !== 'belt' && on.type !== 'hub') this.last = [sx, sy];
+    else this.beltAt(sx, sy, null);
+    for (let i = 1; i < wp.length; i++) this.extendBelt(wp[i][0], wp[i][1]);
+    this.last = null;
+    const changed = this.history.commit(w);
+    this.route.cancel();
+    return changed;
+  }
+  /** ✗: drop the planned route (nothing was built). */
+  cancelRoute() { this.route.cancel(); }
 
   /** T: switch the hovered (or selected) machine to its other mode, or the mode of the one you're about to place. */
   toggleMode() {

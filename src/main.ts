@@ -89,6 +89,12 @@ const hud = new Hud(document.getElementById('hud')!, {
   undo: () => input.undo(),
   canUndo: () => input.history.canUndoOn(world),
   goingToMenu: () => { if (dirty || peekSave(world.mode)) autosave(true); },
+  rotate: () => input.touchRotate(),
+  toggleMode: () => input.toggleModeAction(),
+  redo: () => input.redo(),
+  canRedo: () => input.history.canRedoOn(world),
+  confirmRoute: () => { if (input.confirmRoute()) { onEdit(); modeMsg = 'STREAM BUILT · UNDO TAKES IT BACK'; modeUntil = performance.now() + 2200; } },
+  cancelRoute: () => { input.cancelRoute(); sfx('click'); },
   toggleCorners: () => { settings.cornersCollapsed = !settings.cornersCollapsed; saveSettings(settings); sfx('click'); },
 }, settings);
 hud.setUiScale(settings.uiScale);
@@ -113,6 +119,7 @@ const input = new Input(canvas, camera, () => world, {
   closePanel: () => hud.closePanel(),
   openSettings: () => hud.openSettings(),
   openCalc: () => { hud.showCalc(); sfx('notice'); },
+  onTouch: () => hud.enableTouch(),
 });
 
 /** G / the ▾ button: fold the goals panel to a thin bar (or open it again). Saved with the settings. */
@@ -450,23 +457,25 @@ function statusLine(): [string, string] {
     }
     return [`CPU REFUSED ${fmt(rj.v)}.`, 'warn'];
   }
-  if (input.deleteMode) return ['DELETE: CLICK OR DRAG TO REMOVE · ESC STOPS', 'bad'];
+  const touch = hud.touchMode;
+  if (input.deleteMode) return [touch ? 'DELETE: TAP A BUILDING TO REMOVE IT · TAP DELETE TO STOP' : 'DELETE: CLICK OR DRAG TO REMOVE · ESC STOPS', 'bad'];
   if (input.selected && !input.tool && world.buildings.has(input.selected)) {
     const st = input.selected.type;
     if (st === 'wormin' || st === 'wormout') return ['WORMHOLE · RIGHT-CLICK DELETES BOTH ENDS', 'ok'];
     const id = TOOL_ORDER.find((k) => TOOL_INFO[k].type === st);
-    if (id) return [`${TOOL_INFO[id].label} SELECTED · R ROTATE · RIGHT-CLICK DELETE`, 'ok'];
+    if (id) return [touch ? `${TOOL_INFO[id].label} SELECTED · ROTATE TURNS IT · T SWITCHES` : `${TOOL_INFO[id].label} SELECTED · R ROTATE · RIGHT-CLICK DELETE`, 'ok'];
   }
   if (input.tool) {
     const t = TOOL_INFO[input.tool];
     if (input.tool === 'wormhole') {
       const wp = input.wormPending;
-      if (wp) return [input.wormReach.length ? 'CLICK A LIT SQUARE FOR THE EXIT · ESC CANCELS' : 'NO FREE SQUARE AHEAD · ESC CANCELS', 'ok'];
+      if (wp) return [input.wormReach.length ? (touch ? 'TAP A LIT SQUARE FOR THE EXIT' : 'CLICK A LIT SQUARE FOR THE EXIT · ESC CANCELS') : 'NO FREE SQUARE AHEAD · ESC CANCELS', 'ok'];
+      if (touch) return [`WORMHOLE: TAP ENTRANCE, THEN EXIT (1–4 AHEAD) · ROTATE TURNS · FACING ${['UP', 'RIGHT', 'DOWN', 'LEFT'][input.rot]}`, ''];
       return [`WORMHOLE: CLICK ENTRANCE, THEN EXIT (1–4 AHEAD) · R TURNS · FACING ${['UP', 'RIGHT', 'DOWN', 'LEFT'][input.rot]}`, ''];
     }
-    if (input.tool === 'belt') return [`STREAM: DRAG TO DRAW · RIGHT-CLICK DELETES · ESC DROPS`, ''];
+    if (input.tool === 'belt') return [touch ? (input.route.active ? (input.route.ready ? 'TAP ✓ TO BUILD · TAP A SQUARE TO BEND IT' : 'TAP WHERE THE STREAM ENDS') : 'STREAM: TAP WHERE IT STARTS') : `STREAM: DRAG TO DRAW · RIGHT-CLICK DELETES · ESC DROPS`, ''];
     const tmode = HAS_MODE.has(TOOL_INFO[input.tool].type) ? ` · T: ${modeName(input.tool, input.placeMode[input.tool] ?? 0)}` : '';
-    return [`${t.label}: CLICK TO PLACE · R ROTATE${tmode} · FACING ${['UP', 'RIGHT', 'DOWN', 'LEFT'][input.rot]}`, ''];
+    return [`${t.label}: ${touch ? 'TAP TO PLACE · ROTATE TURNS' : 'CLICK TO PLACE · R ROTATE'}${tmode} · FACING ${['UP', 'RIGHT', 'DOWN', 'LEFT'][input.rot]}`, ''];
   }
   const hv = input.hover ? world.get(input.hover[0], input.hover[1]) : undefined;
   if (hv) {
@@ -510,6 +519,20 @@ function statusLine(): [string, string] {
   return [`SYSTEM ONLINE. AWAITING ${fmt(world.goals[cur])} ON PIN L${cur + 1}.`, ''];
 }
 
+/** v1.2: the tap-route stream being planned (touch), for the board preview and the floating ✓ / ✗. */
+function routePreview() {
+  const c = input.routeCheck;
+  if (!c) return null;
+  return { cells: c.cells, waypoints: input.route.waypoints(), valid: c.valid, bad: c.bad, ready: input.route.ready };
+}
+function routeHud() {
+  const c = input.routeCheck;
+  if (!c || !input.route.ready) return null;
+  const [ex, ey] = input.route.end!;
+  const [l, t] = camera.worldToScreen(ex, ey), [r, b] = camera.worldToScreen(ex + 1, ey + 1);
+  return { ready: true, valid: c.valid, anchor: { left: l, top: t, right: r, bottom: b } };
+}
+
 let acc = 0;
 let lastT = performance.now();
 let hudAcc = 0;
@@ -537,6 +560,7 @@ function frame(t: number) {
     previews: settings.previews, time: t / 1000, alpha: paused ? 0 : acc / DT, placeMode: input.placeMode,
     ui: settings.uiScale, selected: input.selected, hl: hlBoard, avoid: hud.tipRect(),
     wormPending: input.wormPending, wormReach: input.wormReach,
+    route: routePreview(),
   };
   render(ctx, camera, world, view, dpr);
   hudAcc += realDt;
@@ -546,6 +570,7 @@ function frame(t: number) {
     const where = world.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${world.stage}/${LAST_STAGE}${world.allDone ? '✓' : ''}`;
     hud.update(world, {
       tool: input.tool, deleteMode: input.deleteMode, paused, status, statusClass: cls,
+      route: routeHud(),
       meta: `${where} · NUMBERS ${world.tokenCount()} · ZOOM ${Math.round((camera.scale / 56) * 100)}% · ${Math.round(fps)} FPS`,
     });
   }

@@ -18,6 +18,7 @@ import { STATE_COLOR, fmt } from '../game/render';
 import { lockSentence, lockText } from '../game/input';
 import { makeWordmark, GLYPHS } from './wordmark';
 import { splashLayout, type Rect } from './splashlayout';
+import { confirmPos, touchBarLayout, type Box, type Insets } from './touchlayout';
 import { fmtTime, type BestResult, type LevelScore } from '../game/score';
 
 /** 1.1.1 title-screen background (public/splash/): WebM first, then MP4, plus a light poster. */
@@ -51,7 +52,17 @@ export interface HudActions {
   canUndo?(): boolean;
   /** Called when the title screen opens, so the current game is saved. */
   goingToMenu?(): void;
+  /** v1.2 touch buttons: R, T, redo (+ whether there is anything to redo), and the tap-route ✓ / ✗. */
+  rotate?(): void;
+  toggleMode?(): void;
+  redo?(): void;
+  canRedo?(): boolean;
+  confirmRoute?(): void;
+  cancelRoute?(): void;
 }
+
+/** v1.2: what the HUD needs to show the floating ✓ / ✗ of a tap-route stream (screen box of its end square). */
+export interface RouteHud { ready: boolean; valid: boolean; anchor: Box }
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -136,7 +147,7 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.1.1'));
+    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.2'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
@@ -162,21 +173,22 @@ export class Hud {
     for (const t of TOOL_ORDER) {
       const info = TOOL_INFO[t];
       const b = h('button', 'tool');
+      b.dataset.tool = t;
       b.appendChild(toolIcon(t));
       b.appendChild(h('span', 'tl', info.label));
       b.appendChild(h('span', 'tk', info.key));
       b.appendChild(h('span', 'lock', ''));
-      b.addEventListener('click', () => { this.actions.selectTool(t); b.blur(); });
-      b.addEventListener('mouseenter', () => this.showTip(t));
-      b.addEventListener('mouseleave', () => this.showTip(null));
+      b.addEventListener('click', () => { this.actions.selectTool(t); b.blur(); this.touchTip(t); });
+      b.addEventListener('mouseenter', () => { if (!this.touchMode) this.showTip(t); });
+      b.addEventListener('mouseleave', () => { if (!this.touchMode) this.showTip(null); });
       this.toolBtns.set(t, b);
       bar.appendChild(b);
     }
     const del = h('button', 'tool del');
     del.innerHTML = '<span class="xicon">✕</span><span class="tl">DELETE</span><span class="tk">DEL</span>';
-    del.addEventListener('click', () => { this.actions.toggleDelete(); del.blur(); });
-    del.addEventListener('mouseenter', () => this.showTip('delete'));
-    del.addEventListener('mouseleave', () => this.showTip(null));
+    del.addEventListener('click', () => { this.actions.toggleDelete(); del.blur(); this.touchTip('delete'); });
+    del.addEventListener('mouseenter', () => { if (!this.touchMode) this.showTip('delete'); });
+    del.addEventListener('mouseleave', () => { if (!this.touchMode) this.showTip(null); });
     this.toolBtns.set('delete', del);
     bar.appendChild(del);
     this.toolTip = h('div', 'tooltip');
@@ -187,6 +199,34 @@ export class Hud {
     this.root.appendChild(toolwrap);
     window.addEventListener('resize', () => this.fitToolbar());
     requestAnimationFrame(() => this.fitToolbar());
+
+    // ---- v1.2: on-screen touch buttons (touch devices only) + the floating ✓ / ✗ of a tap-route stream
+    this.touchBar = h('div', 'touchbar');
+    const tb = (cls: string, html: string, title: string, fn: () => void) => {
+      const b = h('button', `tbtn ${cls}`, html);
+      b.title = title;
+      b.addEventListener('click', (e) => { fn(); (e.currentTarget as HTMLElement).blur(); });
+      this.touchBar.appendChild(b);
+      return b;
+    };
+    tb('rot', '<b>⟳</b><small>ROTATE</small>', 'Rotate (R)', () => this.actions.rotate?.());
+    tb('tmode', '<b>T</b><small>SWAP</small>', 'T: switch the A / B order or +1 / −1', () => this.actions.toggleMode?.());
+    this.tDel = tb('tdel', '<b>✕</b><small>DELETE</small>', 'Delete mode: tap a building to remove it', () => this.actions.toggleDelete());
+    this.tUndo = tb('tundo', '<b>↶</b><small>UNDO</small>', 'Undo', () => this.actions.undo?.());
+    this.tRedo = tb('tredo', '<b>↷</b><small>REDO</small>', 'Redo', () => this.actions.redo?.());
+    this.touchBar.style.display = 'none';
+    this.root.appendChild(this.touchBar);
+    this.confirmEl = h('div', 'routeconfirm', '<button class="tbtn ok" aria-label="Build this stream"><b>✓</b></button><button class="tbtn no" aria-label="Cancel this stream"><b>✗</b></button>');
+    this.confirmEl.style.display = 'none';
+    this.confirmEl.querySelector('.ok')!.addEventListener('click', (e) => { this.actions.confirmRoute?.(); (e.currentTarget as HTMLElement).blur(); });
+    this.confirmEl.querySelector('.no')!.addEventListener('click', (e) => { this.actions.cancelRoute?.(); (e.currentTarget as HTMLElement).blur(); });
+    this.root.appendChild(this.confirmEl);
+    this.safeProbe = h('div', 'safeprobe');
+    this.root.appendChild(this.safeProbe);
+    this.topRightEl = tr;
+    this.brandEl = brand;
+    // no page pinch-zoom / long-press menu over the game (iOS Safari ignores user-scalable=no)
+    for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false } as AddEventListenerOptions);
 
     // ---- first-time tip: a big centered panel (does not block play)
     this.tipEl = h('div', 'tipbox');
@@ -212,6 +252,9 @@ export class Hud {
     this.statusMeta = h('span', 'meta');
     status.append(this.statusMsg, this.statusMeta);
     this.root.appendChild(status);
+    // touch devices: a coarse pointer, or the first touch anywhere
+    if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) this.enableTouch();
+    window.addEventListener('touchstart', () => this.enableTouch(), { passive: true, once: true });
   }
 
   private button(label: string, fn: () => void, title = ''): HTMLButtonElement {
@@ -221,9 +264,84 @@ export class Hud {
     return b;
   }
 
+  // ================================================================ v1.2 touch
+  touchMode = false;
+  private touchBar!: HTMLElement;
+  private tDel!: HTMLButtonElement;
+  private tUndo!: HTMLButtonElement;
+  private tRedo!: HTMLButtonElement;
+  private confirmEl!: HTMLElement;
+  private safeProbe!: HTMLElement;
+  private topRightEl!: HTMLElement;
+  private brandEl!: HTMLElement;
+  private touchTipTimer = 0;
+  /** Touch device found: show the touch buttons, bigger tap targets, touch help text. */
+  enableTouch() {
+    if (this.touchMode) return;
+    this.touchMode = true;
+    document.documentElement.classList.add('touch');
+    this.touchBar.style.display = 'flex';
+    this.navEl.querySelector('span')!.innerHTML = '<b>Drag</b> to move · <b>Pinch</b> to zoom';
+    // phones: start with the corners panel folded so it doesn't cover a third of the board (not saved; ▸ unfolds it)
+    if (Math.min(window.innerWidth, window.innerHeight) < 600) this.settings.cornersCollapsed = true;
+    requestAnimationFrame(() => this.fitToolbar());
+  }
+  /** On touch there is no hover: a tapped tool shows its tooltip for a moment. */
+  private touchTip(t: ToolId | 'delete') {
+    if (!this.touchMode) return;
+    this.showTip(t);
+    clearTimeout(this.touchTipTimer);
+    this.touchTipTimer = window.setTimeout(() => this.showTip(null), 2200);
+  }
+  private safeInsets(): Insets {
+    const cs = getComputedStyle(this.safeProbe);
+    const n = (v: string) => parseFloat(v) || 0;
+    return { l: n(cs.paddingLeft), r: n(cs.paddingRight), t: n(cs.paddingTop), b: n(cs.paddingBottom) };
+  }
+  private boxOf(e: Element): Box { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; }
+  /** Boxes the touch bar and ✓ / ✗ must keep clear of: the top-right buttons and panels. */
+  private panelBoxes(): Box[] {
+    return [...this.topRightEl.children].filter((e) => (e as HTMLElement).offsetParent !== null && (e as HTMLElement).style.display !== 'none').map((e) => this.boxOf(e));
+  }
+  /** Place the touch bar (portrait or landscape) clear of the toolbar, the panels and the safe areas. */
+  layoutTouch() {
+    if (!this.touchMode) return;
+    const L = touchBarLayout(window.innerWidth, window.innerHeight, this.touchBar.children.length, this.boxOf(this.toolbarEl), this.panelBoxes(), this.safeInsets());
+    const st = this.touchBar.style;
+    st.left = `${L.left}px`; st.top = `${L.top}px`;
+    // tooltips and the nav note sit just above whatever is lowest: the touch bar row or the toolbar
+    const tb = this.toolbarEl.getBoundingClientRect().top;
+    const floor = L.dir === 'row' && L.top < tb ? L.top : tb;
+    document.documentElement.style.setProperty('--tclear', `${Math.max(0, Math.round(window.innerHeight - floor + 8))}px`);
+    st.flexDirection = L.dir === 'row' ? 'row' : 'column';
+    st.gap = `${L.gap}px`;
+    this.touchBar.style.setProperty('--tsz', `${L.size}px`);
+    this.touchBar.dataset.layout = JSON.stringify({ dir: L.dir, size: L.size, fits: L.fits });
+  }
+  /** The floating ✓ / ✗ beside the planned stream's end square. */
+  private layoutConfirm(r: RouteHud | null | undefined) {
+    const show = !!r && r.ready && !this.modalOpen;
+    if (!show) { if (this.confirmEl.style.display !== 'none') this.confirmEl.style.display = 'none'; return; }
+    this.confirmEl.style.display = 'flex';
+    const ok = this.confirmEl.querySelector('.ok') as HTMLButtonElement;
+    ok.disabled = !r!.valid;
+    ok.classList.toggle('off', !r!.valid);
+    const w = this.confirmEl.offsetWidth || 120, hgt = this.confirmEl.offsetHeight || 52;
+    const avoid = [this.boxOf(this.toolbarEl), ...this.panelBoxes()];
+    if (this.touchMode) avoid.push(this.boxOf(this.touchBar));
+    const p = confirmPos(r!.anchor, w, hgt, window.innerWidth, window.innerHeight, avoid, this.safeInsets());
+    this.confirmEl.style.left = `${p.left}px`;
+    this.confirmEl.style.top = `${p.top}px`;
+  }
+
   private showTip(t: ToolId | 'delete' | null) {
     if (!t) { this.toolTip.style.display = 'none'; return; }
     let txt = t === 'delete' ? '<b>DELETE</b> [Del] or Shift + right-click: a whole stream.' : `<b>${TOOL_INFO[t].label}</b> [${TOOL_INFO[t].key}] ${TOOL_INFO[t].desc}`;
+    if (this.touchMode) {
+      if (t === 'delete') txt = '<b>DELETE</b> Tap a building to remove it. Tap DELETE again to stop.';
+      else if (t === 'belt') txt = '<b>STREAM</b> Moves numbers. Tap a start, tap an end, then ✓. Start on a glitch to pull.';
+      else txt += ' <span class="dim">Tap a square to place.</span>';
+    }
     if (t !== 'delete' && this.world && !this.world.isUnlocked(t)) {
       txt += this.world.sandbox?.disabled.includes(t)
         ? '<br><span class="warn">OFF in this sandbox.</span>'
@@ -235,8 +353,15 @@ export class Hud {
 
   // ================================================================ per-frame update
   private undoBtn!: HTMLButtonElement;
-  update(w: World, s: { tool: ToolId | null; deleteMode: boolean; paused: boolean; status: string; statusClass: string; meta: string }) {
+  update(w: World, s: { tool: ToolId | null; deleteMode: boolean; paused: boolean; status: string; statusClass: string; meta: string; route?: RouteHud | null }) {
     this.world = w;
+    this.layoutConfirm(s.route);
+    if (this.touchMode) {
+      this.layoutTouch();
+      this.tDel.classList.toggle('on', s.deleteMode);
+      this.tUndo.classList.toggle('off', !(this.actions.canUndo?.() ?? false));
+      this.tRedo.classList.toggle('off', !(this.actions.canRedo?.() ?? false));
+    }
     this.pauseBtn.textContent = s.paused ? 'RESUME' : 'PAUSE';
     this.pauseBtn.classList.toggle('on', s.paused);
     const can = this.actions.canUndo?.() ?? false;
@@ -366,6 +491,15 @@ export class Hud {
     const natural = this.toolbarEl.offsetWidth; // layout width, before the scale transform
     const fit = natural ? (window.innerWidth - 24) / natural : ui;
     document.documentElement.style.setProperty('--tbs', String(Math.min(ui, fit)));
+    // v1.2: the top-right buttons + panels never run off a narrow (phone) screen; the logo steps aside if they would cover it
+    if (this.topRightEl) {
+      const trw = this.topRightEl.offsetWidth;
+      const trs = trw ? Math.min(ui, (window.innerWidth - 28) / trw) : ui;
+      document.documentElement.style.setProperty('--trs', String(trs));
+      const brandW = this.brandEl.offsetWidth * ui;
+      this.brandEl.style.visibility = 16 + brandW + 12 > window.innerWidth - 14 - trw * trs ? 'hidden' : '';
+    }
+    this.layoutTouch();
   }
 
   /** Pulsing highlight on the toolbar buttons a tip talks about. */
@@ -497,8 +631,8 @@ export class Hud {
       <div class="ptitle">HOW TO PLAY <button class="x" aria-label="Close">✕</button></div>
       <p class="lead"><b>Glitches</b> leak raw numbers. The <b>CPU</b> only takes tool-made numbers. Each level wants one number on its <b>pin</b>: get it flowing, and <b>keep it flowing</b>.</p>
       <ol>
-        <li>Each glitch leaks one number. In Stage <b>N</b> it feeds <b>N</b> sides (sandbox: 4). On a new board each glitch draws its number as a stream: continue it, or <kbd>Shift</kbd> + right-click to delete it.</li>
-        <li><b>Streams</b> [1]: drag from a glitch to a pin. Only the raw <b>0</b> in Stage 1 L1 goes in untouched; it switches the CPU on.</li>
+        <li>Each glitch leaks one number. In Stage <b>N</b> it feeds <b>N</b> sides (sandbox: 4). On a new board each glitch draws its number as a stream: continue it, or ${this.touchMode ? 'tap <b>DELETE</b>, then the stream' : '<kbd>Shift</kbd> + right-click'} to delete it.</li>
+        <li><b>Streams</b> [1]: ${this.touchMode ? 'tap a glitch, then a pin, then <b>✓</b> (tap squares in between to bend the route)' : 'drag from a glitch to a pin'}. Only the raw <b>0</b> in Stage 1 L1 goes in untouched; it switches the CPU on.</li>
         <li><b>Two-number tools</b> (+ × − ‖ ^): <b>A</b> in the left pin, <b>B</b> in the right (Add also takes <b>C</b> in the back). <kbd>T</kbd> flips the order. <b>Exponent</b> makes A<sup>B</sup> (5, 2 → 25). <b>One-number tools</b> (n! ↔ −x ±1 √) take it in the back; <b>Factorial</b> makes n! (4 → 24). A tool with no answer (a negative power, or n! of a negative) waits.</li>
         <li><b>Corners</b> unlock tools: feed a corner its number 5 / 10 / 15 times per tier, in order.</li>
         <li><b>99 is the max</b> (and −99 the lowest). Sandbox also has 999 and 9999 modes.</li>
@@ -515,6 +649,8 @@ export class Hud {
         <div>
           <div class="sub">SCORES</div>
           <p class="small">Each level is scored the first time it goes live: <b>time</b>, <b>parts</b> (your streams and tools feeding that pin) and <b>area</b> (the box around them). Par on two = ★★, on all three = ★★★. Bests are kept in this browser.</p>
+          ${this.touchMode ? `<div class="sub">TOUCH</div>
+          <p class="small touchhelp"><b>Drag</b> one finger to move, <b>pinch</b> to zoom. <b>Streams:</b> tap the start square, then the end square; tap squares in between to bend the route (tap a bend again to drop it), then <b>✓</b> to build or <b>✗</b> to cancel. A red route is blocked. <b>Tools:</b> tap one in the toolbar, then a square. Tap a machine to select it. The touch buttons: <b>⟳ ROTATE</b> (the machine you just placed or tapped), <b>T</b> (switch the order / +1 −1), <b>✕ DELETE</b> (then tap what to remove), <b>UNDO</b>, <b>REDO</b>.</p>` : ''}
           <div class="sub">CONTROLS</div>
           <p class="small">Every key is in <b>⌨ CONTROLS</b> (top right, or Settings). Handy ones: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Q</kbd> copy a tool exactly, <kbd>T</kbd> switch its mode, <kbd>R</kbd> rotate.</p>
           <button class="btn ctl">⌨ CONTROLS</button>
@@ -542,6 +678,13 @@ export class Hud {
     p.innerHTML = `
       <div class="ptitle">CONTROLS <button class="x" aria-label="Close">✕</button></div>
       <div class="cgrid">
+        ${this.touchMode ? `<div class="touchkeys"><div class="sub">TOUCH</div><table class="keys">
+          ${row('Drag · pinch', 'Move the view · zoom')}
+          ${row('Stream: tap, tap', 'Start square, then end square: a route preview. Tap squares in between to bend it · ✓ builds · ✗ cancels')}
+          ${row('Tool, then tap', 'Place it · tap the tool again to put it down · with no tool, tap a machine to select it')}
+          ${row('⟳ · T · ✕', 'Rotate · switch the order (T) · delete mode (tap to remove)')}
+          ${row('↶ · ↷', 'Undo · redo')}
+        </table></div>` : ''}
         <div><div class="sub">TOOLS</div><table class="keys">
           ${row(kb('1', '2', '3', '4', '5'), '1 Stream · 2 Add · 3 Multiply · 4 Subtract · 5 Splitter')}
           ${row(kb('6', '7', '8', '9', '0'), '6 Factorial · 7 Wormhole · 8 Combine · 9 Repeater · 0 Mirror')}
@@ -777,7 +920,7 @@ export class Hud {
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">Math Matrix // BUILD 1.1.1</div>
+        <div class="logosub">Math Matrix // BUILD 1.2</div>
         ${locked ? `<form class="menu gate" autocomplete="off">
           <div class="gtitle">ENTER PASSWORD</div>
           <input class="pw" type="password" aria-label="Password" spellcheck="false">
