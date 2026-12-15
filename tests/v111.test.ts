@@ -11,12 +11,12 @@ import pkg from '../package.json';
 const node = async (m: string): Promise<any> => import(/* @vite-ignore */ m);
 
 describe('1.1.1 title-screen background', () => {
-  it('version 1.1.1 and the subtitle "Math Matrix // BUILD 1.1.1" on the title screen and in the game', async () => {
+  it('version (now 1.2.0) and the subtitle "Math Matrix // BUILD 1.2" on the title screen and in the game', async () => {
     const { readFileSync } = await node('node:fs');
-    expect(pkg.version).toBe('1.1.1');
+    expect(pkg.version).toBe('1.2.0');
     const hud: string = readFileSync('src/ui/hud.ts', 'utf8');
-    expect(hud.match(/Math Matrix \/\/ BUILD 1\.1\.1/g)?.length).toBe(2);
-    expect(hud).not.toMatch(/Math Matrix \/\/ BUILD 1\.1['<]/);
+    expect(hud.match(/Math Matrix \/\/ BUILD 1\.2['<]/g)?.length).toBe(2);
+    expect(hud).not.toMatch(/Math Matrix \/\/ BUILD 1\.1/);
   });
 
   it('the three art files are in public/splash, small enough, and carry no encoder / personal metadata', async () => {

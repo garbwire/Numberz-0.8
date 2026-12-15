@@ -51,12 +51,15 @@ export class Camera {
  * Centre of the visible play area (CSS pixels): left of the right-hand panel column
  * (330px × UI scale), above the toolbar + status bar, and below the top button row.
  * At very small windows the box is given a minimum size so the centre still exists.
+ * v1.2: on a narrow portrait screen the panels cover the top instead: the centre is mid-width, below them.
  */
 export function visiblePlayAreaCenter(width: number, height: number, ui: number): [number, number] {
   const left = 0;
   const right = width - (14 + 330 * ui);
   const top = 12 + 48 * ui;
   const bottom = height - (10 + 26 * ui + 84 * ui);
+  // v1.2: a narrow portrait screen (phone / tablet upright) has no room left of the panels: use the full width, below them
+  if (height > width && right < width * 0.5) { const t2 = Math.max(top, height * 0.35); return [width / 2, (t2 + Math.max(t2 + 80, bottom)) / 2]; }
   return [(left + Math.max(left + 80, right)) / 2, (top + Math.max(top + 80, bottom)) / 2];
 }
 

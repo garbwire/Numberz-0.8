@@ -346,3 +346,62 @@ button.btn.off { opacity: .4; }
 }
 .splash .splashbox { transform-origin: 50% 50%; transform: translateY(var(--shift-y, 0px)) scale(calc(var(--ui) * var(--box-k, 1))); }
 .splash .logo canvas { transform-origin: 50% 50%; transform: scale(var(--logo-k, 1)); }
+
+/* ---------- v1.2: touch controls (phones / tablets) ---------- */
+/* no page scroll, pinch-zoom, double-tap zoom or long-press menu over the game; the board handles its own gestures */
+html, body { touch-action: manipulation; -webkit-touch-callout: none; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+#floor { touch-action: none; }
+.safeprobe { position: absolute; width: 0; height: 0; visibility: hidden; pointer-events: none !important;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+/* the top-right buttons + panels fit narrow screens (--trs = min(text size, what fits), set by hud.ts) */
+.topright { transform: scale(var(--trs, var(--ui))); right: calc(14px + env(safe-area-inset-right, 0px)); top: calc(12px + env(safe-area-inset-top, 0px)); }
+/* the on-screen buttons: ROTATE · T · DELETE · UNDO · REDO (placed by hud.ts, clear of the toolbar and panels) */
+.touchbar { position: absolute; display: flex; z-index: 3; touch-action: manipulation; }
+button.tbtn {
+  width: var(--tsz, 52px); height: var(--tsz, 52px); min-width: 44px; min-height: 44px; padding: 0; flex: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  font-family: var(--mono); color: var(--green); background: rgba(0, 0, 0, .82); border: 1px solid var(--green-dim); border-radius: 10px;
+  touch-action: manipulation; cursor: pointer;
+}
+button.tbtn b { font-size: 20px; line-height: 1; font-weight: 700; }
+button.tbtn small { font-size: 7.5px; letter-spacing: .5px; color: var(--green-dim); }
+button.tbtn:active { background: rgba(0, 255, 102, .2); }
+button.tbtn.on { background: rgba(255, 92, 108, .18); border-color: var(--bad); color: var(--bad); }
+button.tbtn.off { opacity: .4; }
+button.tbtn.tdel { color: var(--bad); border-color: rgba(255, 92, 108, .5); }
+/* the floating ✓ / ✗ of a tap-route stream */
+.routeconfirm { position: absolute; display: flex; gap: 8px; z-index: 4; padding: 4px; border-radius: 14px; background: rgba(0, 0, 0, .55); }
+.routeconfirm button.tbtn { width: 60px; height: 50px; }
+.routeconfirm button.tbtn b { font-size: 26px; }
+.routeconfirm .ok { border-color: var(--green); background: rgba(0, 40, 18, .9); }
+.routeconfirm .ok.off { opacity: .35; border-color: var(--bad); color: var(--bad); cursor: not-allowed; }
+.routeconfirm .no { color: var(--bad); border-color: rgba(255, 92, 108, .7); }
+/* touch: a toolbar of full-size buttons (≥ 44 px) that scrolls sideways when it doesn't fit, instead of shrinking */
+html.touch .toolwrap { left: env(safe-area-inset-left, 0px); right: env(safe-area-inset-right, 0px); bottom: calc(8px + 26px * var(--ui) + env(safe-area-inset-bottom, 0px)); }
+html.touch .toolbar { transform: none; max-width: calc(100vw - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; padding: 5px; }
+html.touch .toolbar::-webkit-scrollbar { display: none; }
+html.touch button.tool { width: 52px; height: 58px; flex: none; touch-action: pan-x; }
+html.touch .tooltip { bottom: var(--tclear, calc(14px + 26px * var(--ui) + 76px)); }
+html.touch .navnote { bottom: var(--tclear, calc(14px + 26px * var(--ui) + 76px)); }
+html.touch .tooltip, html.touch .tipbox { z-index: 5; } /* a tapped tool's tip briefly covers the nav note (same spot, above the touch bar) */
+html.touch .status { padding-bottom: env(safe-area-inset-bottom, 0px); height: calc(26px * var(--ui) + env(safe-area-inset-bottom, 0px)); }
+/* touch: menus and panels with finger-size buttons */
+html.touch .btnrow button.btn { min-height: calc(40px / var(--trs, 1)); }
+html.touch .panel .btn, html.touch .tipbox .btn, html.touch .pfoot .btn { min-height: 40px; }
+html.touch .seg .btn { min-width: 44px; padding: 8px 10px; }
+html.touch .ptitle .x, html.touch .tipbox .tiphead .x, html.touch .navnote .x { min-width: 40px; min-height: 40px; }
+html.touch input[type=range] { height: 32px; }
+/* small screens (phones, either way up): panels, tips and notes fit inside the screen */
+.tipbox { width: min(600px, calc((100vw - 20px) / var(--ui))); }
+.navnote { max-width: calc((100vw - 20px) / var(--ui)); }
+.alert { max-width: min(640px, calc((100vw - 20px) / var(--ui))); }
+@media (max-width: 700px), (max-height: 500px) {
+  .overlay .panel { transform: none; max-width: calc(100vw - 16px); max-height: calc(100vh - 24px); padding: 14px 16px; }
+  .panel.settings, .panel.confirm, .panel.level { width: auto; max-width: calc(100vw - 16px); }
+  .cols, .panel.controls .cgrid { grid-template-columns: 1fr; gap: 6px; }
+  .tipbox { top: 4vh; max-height: 80vh; overflow: auto; }
+}
+/* touch: hint boxes never swallow a tap meant for the board (only their ✕ is tappable) */
+html.touch .navnote, html.touch .tooltip { pointer-events: none !important; }
+html.touch .navnote .x { pointer-events: auto !important; }

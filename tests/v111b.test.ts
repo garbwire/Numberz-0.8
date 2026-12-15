@@ -57,7 +57,8 @@ describe('1.1.1c title-screen layout', () => {
   it('only the title screen is affected: the layout rules are scoped to .splash', async () => {
     const { readFileSync } = await node('node:fs');
     const css: string = readFileSync('src/style.css', 'utf8');
-    const tail = css.slice(css.indexOf('/* v1.1.1c:'));
+    const from = css.indexOf('/* v1.1.1c:'), to = css.indexOf('/* ---------- v1.2:'); // later builds append their own blocks
+    const tail = css.slice(from, to > from ? to : undefined);
     const selectors = [...tail.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim());
     expect(selectors.length).toBeGreaterThan(2);
     for (const s of selectors) expect(s.startsWith('.splash')).toBe(true);

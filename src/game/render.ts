@@ -29,7 +29,11 @@ export interface ViewState {
   avoid?: { x: number; y: number; w: number; h: number } | null; // screen box to keep the nearest-well arrow out of (the open tip panel)
   wormPending?: { x: number; y: number; dir: Dir } | null; // v0.9: a wormhole entrance waiting for its exit
   wormReach?: [number, number][];                          // v0.9: squares where that exit may go (lit)
+  route?: RoutePreview | null;                             // v1.2: the tap-to-route stream being planned (touch)
 }
+
+/** v1.2: what the tap-route preview draws: the squares, the tapped points, and whether ✓ may build it. */
+export interface RoutePreview { cells: [number, number][]; waypoints: [number, number][]; valid: boolean; bad: number; ready: boolean }
 
 /** Board spots a tip points at. */
 export interface Highlight { pins: number[]; corners: boolean; wells: boolean }
@@ -184,8 +188,45 @@ export function render(g: CanvasRenderingContext2D, cam: Camera, w: World, v: Vi
     g.restore();
   }
 
+  // ---- v1.2: tap-to-route stream preview
+  if (v.route) drawRoute(g, cam, v.route, v);
   // ---- ghost of the armed tool + hover brackets
-  if (v.hover) drawCursor(g, cam, w, v);
+  if (v.hover && !v.route) drawCursor(g, cam, w, v);
+}
+
+/** v1.2: the planned stream (touch): green while ✓ can build it, red (with the blocked square crossed) when it can't. */
+function drawRoute(g: CanvasRenderingContext2D, cam: Camera, r: RoutePreview, v: ViewState) {
+  const s = cam.scale;
+  const ok = !r.ready || r.valid;
+  const col = ok ? TRACE : '#ff5c6c';
+  const pulse = 0.55 + 0.25 * Math.sin(v.time * 5);
+  g.save();
+  g.fillStyle = hexA(ok ? '#19e070' : '#ff5c6c', 0.16 * pulse + 0.06);
+  for (const [x, y] of r.cells) { const [x0, y0] = cam.worldToScreen(x, y); g.fillRect(x0 + 2, y0 + 2, s - 4, s - 4); }
+  if (r.cells.length > 1) {
+    g.strokeStyle = col; g.globalAlpha = 0.9; g.lineWidth = Math.max(2, s * 0.08); g.lineJoin = 'round'; g.lineCap = 'round';
+    g.setLineDash([s * 0.18, s * 0.1]); g.lineDashOffset = -v.time * s * 0.6;
+    g.beginPath();
+    r.cells.forEach(([x, y], i) => { const [px, py] = cam.worldToScreen(x + 0.5, y + 0.5); if (i) g.lineTo(px, py); else g.moveTo(px, py); });
+    g.stroke(); g.setLineDash([]);
+  }
+  g.globalAlpha = 1; g.lineWidth = Math.max(2, s * 0.06); g.strokeStyle = col;
+  r.waypoints.forEach(([x, y], i) => {
+    const [cx, cy] = cam.worldToScreen(x + 0.5, y + 0.5);
+    const end = i === 0 || i === r.waypoints.length - 1;
+    g.beginPath();
+    if (end) g.arc(cx, cy, s * 0.3, 0, Math.PI * 2);
+    else { const k = s * 0.22; g.moveTo(cx, cy - k); g.lineTo(cx + k, cy); g.lineTo(cx, cy + k); g.lineTo(cx - k, cy); g.closePath(); }
+    g.stroke();
+  });
+  if (r.ready && !r.valid && r.bad >= 0 && r.cells[r.bad]) {
+    const [x, y] = r.cells[r.bad];
+    const [cx, cy] = cam.worldToScreen(x + 0.5, y + 0.5);
+    const k = s * 0.28;
+    g.strokeStyle = '#ff5c6c'; g.lineWidth = Math.max(2.5, s * 0.08);
+    g.beginPath(); g.moveTo(cx - k, cy - k); g.lineTo(cx + k, cy + k); g.moveTo(cx + k, cy - k); g.lineTo(cx - k, cy + k); g.stroke();
+  }
+  g.restore();
 }
 
 // =================================================================== grid
