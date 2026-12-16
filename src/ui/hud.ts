@@ -19,6 +19,7 @@ import { lockSentence, lockText } from '../game/input';
 import { makeWordmark, GLYPHS } from './wordmark';
 import { CAT_FACE, artToScreen, splashLayout, type Rect } from './splashlayout';
 import { confirmPos, touchBarLayout, type Box, type Insets } from './touchlayout';
+import { RESULT_MS, TICKER_GAP, fitScale, tickerPlan, touchRowShown } from './cues122';
 import { HOME_SCREEN_TIP, fullscreenSupport, goalBarInfo, isCompact, isFullscreen, isStandalone, toggleFullscreen } from './mobilehud';
 import { fmtTime, type BestResult, type LevelScore } from '../game/score';
 
@@ -117,6 +118,12 @@ export class Hud {
   private settings: Settings;
   private statusMsg!: HTMLElement;
   private statusMeta!: HTMLElement;
+  private statusTrack!: HTMLElement;
+  private statusEl!: HTMLElement;
+  private statusClone: HTMLElement | null = null;
+  private reducedMotion: MediaQueryList | null = null;
+  private lastTickerKey = '';
+  get tickerOn(): boolean { return this.statusEl?.classList.contains('ticker') ?? false; }
   private goalCard!: HTMLElement;
   private sideCard!: HTMLElement;
   private pauseBtn!: HTMLButtonElement;
@@ -148,7 +155,7 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.2.1'));
+    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.2.2'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
@@ -287,7 +294,15 @@ export class Hud {
     const status = h('div', 'status');
     this.statusMsg = h('span', 'msg');
     this.statusMeta = h('span', 'meta');
-    status.append(this.statusMsg, this.statusMeta);
+    this.statusTrack = h('div', 'strack');
+    this.statusTrack.append(this.statusMsg, this.statusMeta);
+    status.appendChild(this.statusTrack);
+    this.statusEl = status;
+    if (typeof matchMedia === 'function') {
+      this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+      this.reducedMotion.addEventListener?.('change', () => { this.lastTickerKey = ''; });
+    }
+    window.addEventListener('resize', () => { this.lastTickerKey = ''; });
     this.root.appendChild(status);
     // touch devices: a coarse pointer, or the first touch anywhere
     if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) this.enableTouch();
@@ -449,9 +464,86 @@ export class Hud {
     this.toolTip.style.display = 'block';
   }
 
+
+  /**
+   * v1.2.2 phones: the bottom status line scrolls sideways like a stock ticker when it is wider than the screen.
+   * The line (message + SANDBOX · NUMBERS · ZOOM · FPS) is repeated after a gap so the scroll loops smoothly.
+   * Reduced motion: no scrolling; the text shrinks until it fits. Other layouts are unchanged.
+   */
+  private updateTicker(meta: string, msg: string) {
+    if (!this.statusEl) return;
+    const track = this.statusTrack;
+    const reduced = !!this.reducedMotion?.matches;
+    if (!this.compact) {
+      if (this.statusEl.classList.contains('ticker') || this.statusClone || track.style.fontSize) this.clearTicker();
+      return;
+    }
+    // measure at the normal size (scrollWidth ignores the font size, so a shrunk line measures the same)
+    const cs = getComputedStyle(this.statusEl);
+    const avail = this.statusEl.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    const content = this.statusMsg.scrollWidth + this.statusMeta.scrollWidth + 18;
+    const key = `${meta}|${msg}|${avail}|${reduced}|${content}`;
+    if (key === this.lastTickerKey) return;
+    this.lastTickerKey = key;
+    track.style.fontSize = ''; track.style.whiteSpace = ''; track.style.flexWrap = ''; track.style.justifyContent = '';
+    document.documentElement.style.removeProperty('--stath');
+    const plan = tickerPlan(content, avail, this.compact, reduced);
+    if (plan.on) {
+      if (!this.statusClone) {
+        this.statusClone = track.cloneNode(true) as HTMLElement;
+        this.statusClone.classList.add('clone');
+        this.statusClone.setAttribute('aria-hidden', 'true');
+        this.statusEl.appendChild(this.statusClone);
+      } else {
+        // keep the repeat's text the same as the line
+        const m = this.statusClone.querySelector('.msg')!, t = this.statusClone.querySelector('.meta')!;
+        if (m.innerHTML !== this.statusMsg.innerHTML) m.innerHTML = this.statusMsg.innerHTML;
+        m.className = this.statusMsg.className;
+        if (t.textContent !== this.statusMeta.textContent) t.textContent = this.statusMeta.textContent;
+      }
+      this.statusEl.classList.add('ticker');
+      this.statusEl.style.setProperty('--tk', `${plan.shift}px`);
+      this.statusEl.style.setProperty('--tkg', `${TICKER_GAP}px`);
+      this.statusEl.style.setProperty('--tkd', `${plan.dur.toFixed(2)}s`);
+      track.style.marginRight = `${TICKER_GAP}px`;
+    } else {
+      this.statusEl.classList.remove('ticker');
+      this.statusClone?.remove(); this.statusClone = null;
+      track.style.marginRight = '';
+      if (reduced && content > avail) {
+        // shrink to fit, keeping the proportions
+        const k = fitScale(content, avail);
+        track.style.fontSize = `${(k * 100).toFixed(1)}%`;
+        track.style.whiteSpace = ''; track.style.flexWrap = '';
+        if (k <= 0.6 && content * 0.6 > avail) {
+          // too long even shrunk: keep it readable and let it wrap onto more lines (message, then the numbers line)
+          const wide = Math.max(this.statusMsg.scrollWidth, this.statusMeta.scrollWidth);
+          const k2 = Math.max(0.7, Math.min(1, avail / Math.max(1, wide)));
+          track.style.fontSize = k2 < 1 ? (k2 * 100).toFixed(1) + '%' : '';
+          track.style.whiteSpace = 'normal';
+          track.style.flexWrap = 'wrap';
+          track.style.justifyContent = 'center';
+        }
+        const hgt = this.statusEl.getBoundingClientRect().height - (parseFloat(getComputedStyle(this.statusEl).paddingBottom) || 0);
+        if (hgt > 27 * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui')) || 1)) document.documentElement.style.setProperty('--stath', hgt.toFixed(1) + 'px');
+        this.layoutTouch();
+      }
+    }
+  }
+  private clearTicker() {
+    this.statusEl.classList.remove('ticker');
+    this.statusClone?.remove(); this.statusClone = null;
+    this.statusTrack.style.marginRight = '';
+    this.statusTrack.style.fontSize = '';
+    this.statusTrack.style.whiteSpace = '';
+    this.statusTrack.style.flexWrap = '';
+    this.statusTrack.style.justifyContent = '';
+    this.lastTickerKey = '';
+  }
+
   // ================================================================ per-frame update
   private undoBtn!: HTMLButtonElement;
-  update(w: World, s: { tool: ToolId | null; deleteMode: boolean; paused: boolean; status: string; statusClass: string; meta: string; route?: RouteHud | null }) {
+  update(w: World, s: { tool: ToolId | null; deleteMode: boolean; paused: boolean; status: string; statusClass: string; meta: string; route?: RouteHud | null; selected?: boolean }) {
     this.world = w;
     this.layoutConfirm(s.route);
     if (this.touchMode) {
@@ -460,6 +552,14 @@ export class Hud {
       this.tUndo.classList.toggle('off', !(this.actions.canUndo?.() ?? false));
       this.tRedo.classList.toggle('off', !(this.actions.canRedo?.() ?? false));
     }
+    // v1.2.2 phones: the touch row hides while nothing is selected
+    if (this.touchMode) {
+      const sel = !!s.selected;
+      const show = touchRowShown(this.compact, s.tool, s.deleteMode, sel);
+      const want = show ? 'flex' : 'none';
+      if (this.touchBar.style.display !== want) { this.touchBar.style.display = want; this.layoutTouch(); }
+    }
+    this.updateTicker(s.meta, s.status);
     this.pauseBtn.textContent = s.paused ? 'RESUME' : 'PAUSE';
     this.pauseBtn.classList.toggle('on', s.paused);
     if (this.compact) {
@@ -620,6 +720,7 @@ export class Hud {
 
   /** A big message in the middle of the screen for a few seconds (optionally flashing the toolbar red). */
   centerAlert(html: string, kind: 'bad' | 'warn' = 'bad', ms = 4000, flashToolbar = false) {
+    if (this.holdOr(() => this.centerAlert(html, kind, ms, flashToolbar))) return;
     this.alertEl.innerHTML = html;
     this.alertEl.className = `alert ${kind}`;
     this.alertEl.style.display = 'block';
@@ -636,16 +737,67 @@ export class Hud {
   get alertOpen(): boolean { return this.alertEl.style.display !== 'none'; }
   get alertText(): string { return this.alertEl.textContent ?? ''; }
 
-  showNavNote(onClose: () => void) { this.onNavClose = onClose; this.navEl.style.display = 'flex'; }
+  showNavNote(onClose: () => void) {
+    if (this.holdOr(() => this.showNavNote(onClose))) return;
+    this.onNavClose = onClose; this.navEl.style.display = 'flex';
+  }
   hideNavNote() { this.navEl.style.display = 'none'; }
   get navOpen(): boolean { return this.navEl.style.display !== 'none'; }
 
   toast(html: string, kind = '') {
+    if (this.holdOr(() => this.toast(html, kind))) return;
     const t = h('div', `toast ${kind}`, html);
     this.toasts.appendChild(t);
     setTimeout(() => t.classList.add('out'), 2600);
     setTimeout(() => t.remove(), 3200);
     while (this.toasts.children.length > 4) this.toasts.firstChild!.remove();
+  }
+
+
+  // ================================================================ v1.2.2: hold tips and popups during the opening draw-out
+  private cineHold = false;
+  private held: (() => void)[] = [];
+  private heldResults: (() => void)[] = [];
+  private tipHeldAside = false;
+  /** Called whenever the results card goes away (X, its own timer, or replaced). main.ts uses it to un-pause. */
+  onResultClosed: (() => void) | null = null;
+  get cinematicHeld(): boolean { return this.cineHold; }
+  /** Start / end the hold. When it ends, everything that waited is shown, in order. */
+  setCinematicHold(on: boolean) {
+    if (on === this.cineHold) return;
+    this.cineHold = on;
+    if (on) {
+      // tips / notes already on screen step aside and come back when the opening is over
+      if (this.tipOpen && !this.tipHeldAside) {
+        this.tipHeldAside = true;
+        this.tipEl.style.display = 'none';
+        const restore = () => { this.tipHeldAside = false; this.tipEl.style.display = 'block'; };
+        this.tipRestores.add(restore);
+        this.held.unshift(restore);
+      }
+      if (this.navOpen) {
+        this.navEl.style.display = 'none';
+        const cb = this.onNavClose;
+        this.held.unshift(() => this.showNavNote(cb ?? (() => {})));
+      }
+      // a results card that is already showing steps aside until the opening is over (and comes back after it)
+      if (this.resultEl && this.lastResult) {
+        const [sc, res, title] = this.lastResult;
+        this.hideResult();
+        this.heldResults.push(() => this.showResult(sc, res, title));
+      }
+      return;
+    }
+    const q = this.held; this.held = [];
+    for (const f of q) f();
+    // results cards last, so they don't sit over a tip that was waiting too
+    const rq = this.heldResults; this.heldResults = [];
+    for (const f of rq) f();
+  }
+  private holdOr(f: () => void): boolean {
+    if (!this.cineHold) return false;
+    this.held.push(f);
+    return true;
   }
 
   // ================================================================ overlays
@@ -840,6 +992,8 @@ export class Hud {
   get resultOpen(): boolean { return !!this.resultEl; }
   /** A small card (top left): this run vs your best and par for time, parts and area, and the stars. */
   showResult(sc: LevelScore, res: BestResult, title: string) {
+    if (this.cineHold) { this.heldResults.push(() => this.showResult(sc, res, title)); return; }
+    this.lastResult = [sc, res, title];
     this.hideResult();
     const el = h('div', 'card result');
     const star = (n: number) => '★'.repeat(n) + '☆'.repeat(3 - n);
@@ -857,9 +1011,16 @@ export class Hud {
     el.querySelector('.x')!.addEventListener('click', () => this.hideResult());
     this.root.appendChild(el);
     this.resultEl = el;
-    this.resultTimer = window.setTimeout(() => this.hideResult(), 9000);
+    this.resultTimer = window.setTimeout(() => this.hideResult(), RESULT_MS);
   }
-  hideResult() { clearTimeout(this.resultTimer); this.resultEl?.remove(); this.resultEl = null; }
+  private lastResult: [LevelScore, BestResult, string] | null = null;
+  hideResult() {
+    clearTimeout(this.resultTimer);
+    const was = !!this.resultEl;
+    this.resultEl?.remove(); this.resultEl = null;
+    if (was) this.onResultClosed?.();
+  }
+  /** v1.2.2: the results card closes itself after this long (was 9 s). The ✕ still closes it early. */
 
   toggleSettings() {
     if (this.overlayKind === 'settings') { this.closeOverlay(); return; }
@@ -999,6 +1160,7 @@ export class Hud {
 
   /** A first-time tip: a big centered panel. It does not pause or block the game. */
   showTipBox(title: string, html: string, onClose?: () => void) {
+    if (this.holdOr(() => this.showTipBox(title, html, onClose))) return;
     this.tipEl.innerHTML = `<div class="tiphead">${title}<button class="x" aria-label="Close">✕</button></div><div class="tipbody">${html}</div><div class="tipfoot"><button class="btn go">GOT IT</button></div>`;
     this.tipEl.style.display = 'block';
     this.tipEl.classList.remove('pop'); void this.tipEl.offsetWidth; this.tipEl.classList.add('pop');
@@ -1007,7 +1169,12 @@ export class Hud {
     this.tipEl.querySelector('.x')!.addEventListener('click', close);
     this.tipEl.querySelector('.go')!.addEventListener('click', close);
   }
-  hideTipBox() { this.tipEl.style.display = 'none'; }
+  hideTipBox() {
+    this.tipEl.style.display = 'none';
+    // closed on purpose while it was waiting out the opening: don't bring it back
+    if (this.tipHeldAside) { this.tipHeldAside = false; this.held = this.held.filter((f) => !this.tipRestores.has(f)); }
+  }
+  private tipRestores = new Set<() => void>();
   get tipOpen(): boolean { return this.tipEl.style.display !== 'none'; }
   /** Where the open tip panel sits on screen (the board keeps its arrows out from under it), or null. */
   tipRect(): { x: number; y: number; w: number; h: number } | null {
@@ -1031,7 +1198,7 @@ export class Hud {
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">Math Matrix // BUILD 1.2.1</div>
+        <div class="logosub">Math Matrix // BUILD 1.2.2</div>
         ${locked ? `<form class="menu gate" autocomplete="off">
           <div class="gtitle">ENTER PASSWORD</div>
           <input class="pw" type="password" aria-label="Password" spellcheck="false">

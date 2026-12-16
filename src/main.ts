@@ -8,6 +8,7 @@
 import './style.css';
 import { Camera, MIN_SCALE, cameraAimedAt, visiblePlayAreaCenter } from './game/camera';
 import { touchMinScale } from './ui/mobilehud';
+import { introCamera, playAreaRect } from './ui/cues122';
 import { HOLD_MS } from './game/touch';
 import { Input, modeName } from './game/input';
 import { Rain } from './game/rain';
@@ -73,7 +74,7 @@ let navZoomed = false;
 const hud = new Hud(document.getElementById('hud')!, {
   selectTool: (t) => input.selectTool(t),
   toggleDelete: () => input.toggleDelete(),
-  togglePause: () => { paused = !paused; },
+  togglePause: () => { paused = !paused; pauseToggles++; },
   clearFloor: () => { input.history.begin(world); world.clearFloor(); input.history.commit(world); onEdit(); hud.toast('BOARD CLEARED · CTRL+Z UNDOES'); },
   resetSave: () => resetGame(),
   nextStage: () => startNextStage(),
@@ -104,7 +105,7 @@ hud.setUiScale(settings.uiScale);
 const input = new Input(canvas, camera, () => world, {
   onEdit: () => onEdit(),
   onDenied: (msg) => { deniedMsg = msg; deniedUntil = performance.now() + 2800; sfx('error'); },
-  togglePause: () => { paused = !paused; },
+  togglePause: () => { paused = !paused; pauseToggles++; },
   toggleHelp: () => hud.toggleHelp(),
   closeOverlays: () => hud.closeOverlay(),
   isModalOpen: () => hud.modalOpen,
@@ -172,6 +173,24 @@ function closeUp() { const v = closeUpView(); camera.x = v.x; camera.y = v.y; ca
 // each one draws its own number as a trace before the player's eyes. Any click, key or wheel finishes it at once and
 // hands the camera over. Afterwards the camera eases back in to the usual close-up.
 let drawout: DrawOut | null = null;
+/** v1.2.2: the opening "cinematic" is running (draw-out, its short hold, and the ease back to the close-up). */
+let introOn = false;
+let introReturn = false;
+/** The camera view that shows every stream being drawn (and the CPU), centred in the free play area. */
+function introView(): { x: number; y: number; scale: number } {
+  const pts: [number, number][] = [];
+  for (const b of world.buildings) if (b.type === 'well' && !world.glitchHidden(b)) pts.push([b.x, b.y]);
+  if (drawout) for (const st of drawout.strokes) for (const c of st.cells) pts.push(c);
+  const h = world.hub; pts.push([h.x, h.y], [h.x + h.size, h.y + h.size]);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const area = playAreaRect(camera.width, camera.height, settings.uiScale, hud.compact, hud.touchMode);
+  return introCamera(Math.min(...xs), Math.min(...ys), Math.max(...xs) + 1, Math.max(...ys) + 1, area, camera.width, camera.height, camera.minScale);
+}
+function endIntro() {
+  introOn = false;
+  introReturn = false;
+  hud.setCinematicHold(false);
+}
 let drawHold = 0;
 let camAnim: { from: { x: number; y: number; scale: number }; to: { x: number; y: number; scale: number }; t: number; dur: number } | null = null;
 function startDrawout(glitches: Building[]) {
@@ -179,28 +198,23 @@ function startDrawout(glitches: Building[]) {
   if (!drawout.strokes.length) { drawout = null; return; }
   drawHold = 0;
   camAnim = null;
-  // fit every glitch and its digit on screen (above the toolbar, left of the goals panel)
-  const pts: [number, number][] = [];
-  for (const b of world.buildings) if (b.type === 'well') pts.push([b.x, b.y]);
-  for (const st of drawout.strokes) for (const c of st.cells) pts.push(c);
-  const h = world.hub; pts.push([h.x, h.y], [h.x + h.size, h.y + h.size]);
-  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs) + 1, y0 = Math.min(...ys), y1 = Math.max(...ys) + 1;
-  const availW = camera.width - 40, availH = camera.height - 150;
-  const scale = Math.max(8, Math.min(40, availW / (x1 - x0 + 2), availH / (y1 - y0 + 2)));
-  const target = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 40 / scale, scale };
-  camAnim = { from: { x: camera.x, y: camera.y, scale: camera.scale }, to: target, t: 0, dur: world.cpuOff || world.tick > 30 ? 0.9 : 0.01 };
+  // fit every glitch and its digit on screen, inside the free play area (clear of panels, toolbar, phone bars)
+  camAnim = { from: { x: camera.x, y: camera.y, scale: camera.scale }, to: introView(), t: 0, dur: world.cpuOff || world.tick > 30 ? 0.9 : 0.01 };
+  introOn = true;
+  introReturn = false;
+  hud.setCinematicHold(true);
   sfx('tip');
 }
 /** Finish the draw-out now and leave the camera where it is (the player took over). */
 function skipDrawout() {
-  if (!drawout && !camAnim) return;
+  if (!drawout && !camAnim && !introOn) return;
   if (drawout?.finish()) onEdit();
   drawout = null;
   camAnim = null;
+  if (introOn) endIntro();
 }
 for (const ev of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(ev, (e) => {
-  if (hud.splashOpen || (!drawout && !camAnim)) return;
+  if (hud.splashOpen || (!drawout && !camAnim && !introOn)) return;
   if (ev === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta'].includes((e as KeyboardEvent).key)) return;
   skipDrawout();
 }, true);
@@ -213,16 +227,33 @@ function updateDrawout(dt: number) {
     camera.scale = camAnim.from.scale + (camAnim.to.scale - camAnim.from.scale) * e;
     if (k >= 1) camAnim = null;
   }
+  // v1.2.2: the ease back to the close-up is part of the opening; tips wait until it is over
+  if (introOn && introReturn && !camAnim) endIntro();
   if (!drawout || hud.splashOpen || hud.modalOpen) return;
+  // keep the streams being drawn framed (e.g. after the window is resized mid-opening)
+  if (introOn && !camAnim) {
+    const v = introView(), k = Math.min(1, dt * 4);
+    camera.x += (v.x - camera.x) * k;
+    camera.y += (v.y - camera.y) * k;
+    camera.scale += (v.scale - camera.scale) * k;
+  }
+  const before = drawout.laid;
   if (drawout.update(dt)) onEdit();
+  if (drawout.laid > before) drawTick(drawout);
   if (drawout.finished) {
     drawHold += dt;
     if (drawHold > 1.6) {
       // the digits are drawn and filling with numbers: ease back in to the usual close-up
       drawout = null;
       camAnim = { from: { x: camera.x, y: camera.y, scale: camera.scale }, to: closeUpView(), t: 0, dur: 1.4 };
+      introReturn = true;
     }
   }
+}
+/** v1.2.2: a soft rising tick as each new piece of the digits is drawn (pitch rises through the opening). */
+function drawTick(d: DrawOut) {
+  const total = d.strokes.reduce((a, st) => a + st.cells.length, 0) || 1;
+  audio.drawTick(Math.min(1, d.laid / total));
 }
 
 /** Leaving the title screen into the game: tips, and the first-time "WASD / wheel" note. */
@@ -543,6 +574,32 @@ function routeHud() {
   return { ready: true, valid: c.valid, anchor: { left: l, top: t, right: r, bottom: b } };
 }
 
+/**
+ * v1.2.2: while the level results card is showing, the game (simulation + run timer) pauses.
+ * When the card closes (after ~5 s or with the X) play resumes, unless the player had paused before the card.
+ * A manual pause pressed while the card is up is kept afterwards.
+ */
+let resultHold = false;
+let pausedBeforeResult = false;
+let resultToggles = 0;
+let pauseToggles = 0;
+function syncResultPause() {
+  const open = hud.resultOpen;
+  if (open && !resultHold) {
+    resultHold = true;
+    pausedBeforeResult = paused;
+    resultToggles = pauseToggles;
+    paused = true;
+  } else if (open) {
+    if (pauseToggles !== resultToggles) { pausedBeforeResult = paused; resultToggles = pauseToggles; }
+    paused = true;
+  } else if (resultHold) {
+    resultHold = false;
+    // a stage-complete screen pauses on its own; don't undo that
+    paused = pausedBeforeResult || (world.stageComplete && !hud.splashOpen && hud.overlayName === 'level');
+  }
+}
+
 let acc = 0;
 let lastT = performance.now();
 let hudAcc = 0;
@@ -552,6 +609,7 @@ function frame(t: number) {
   fps = fps * 0.95 + (1 / Math.max(realDt, 0.001)) * 0.05;
   input.update(realDt);
   updateDrawout(realDt);
+  syncResultPause();
   // ---- the clock: fixed steps
   if (!paused && !hud.modalOpen) {
     acc += realDt;
@@ -583,6 +641,7 @@ function frame(t: number) {
       tool: input.tool, deleteMode: input.deleteMode, paused, status, statusClass: cls,
       route: routeHud(),
       meta: `${where} · NUMBERS ${world.tokenCount()} · ZOOM ${Math.round((camera.scale / 56) * 100)}% · ${Math.round(fps)} FPS`,
+      selected: !!input.selected && world.buildings.has(input.selected),
     });
   }
   requestAnimationFrame(frame);
@@ -624,4 +683,6 @@ void CORNER_SHORT;
   arrowSeen,
   colorFor: (v: number) => colorFor(v),
   get lastScore() { return lastScore; },
+  get intro() { return { on: introOn, returning: introReturn, held: hud.cinematicHeld }; },
+  get resultHold() { return resultHold; },
 };

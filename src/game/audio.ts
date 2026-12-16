@@ -239,6 +239,34 @@ export class GameAudio {
   }
 
   /**
+   * v1.2.2: the opening draw-out tick. A soft, short sine "tick" that slides slightly upward, pitched higher as the
+   * digits fill in (progress 0..1 climbs a minor-pentatonic ladder). Quiet, rounded (low-passed), and no more than one
+   * every 85 ms so many squares appearing together never turn into a rattle. Goes through the effects volume and mute;
+   * silent until the browser lets sound start (first click / key).
+   */
+  drawTick(progress: number) {
+    if (this.played.length > 200) this.played.splice(0, 100);
+    this.played.push(this.vol.muted ? 'drawtick:muted' : 'drawtick');
+    if (!this.ctx || this.vol.muted || this.ctx.state !== 'running') return;
+    const now = performance.now();
+    if (now - (this.last.get('drawtick') ?? -1e9) < 85) return;
+    this.last.set('drawtick', now);
+    const ctx = this.ctx;
+    const ladder = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24];
+    const k = Math.max(0, Math.min(1, progress));
+    const step = ladder[Math.min(ladder.length - 1, Math.floor(k * ladder.length))];
+    const f = midi(72 + step) * (0.995 + Math.random() * 0.01);
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.06, t + 0.05);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.045, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0004, t + 0.11);
+    o.connect(lp); lp.connect(g); g.connect(this.sfxBus);
+    o.start(t); o.stop(t + 0.13);
+  }
+
+  /**
    * A stage's final stream went live: a rising build-up that lasts through the hold (about `secs` seconds).
    * It ends in the payoff when the stage completes, or fades out if a stream breaks first (stopRiser).
    */
