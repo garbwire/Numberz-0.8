@@ -462,3 +462,20 @@ html.compact .overlay.nobg .panel { margin: calc(8px + env(safe-area-inset-top, 
 .splash.portrait .splashscrim {
   background: linear-gradient(to bottom, rgba(0,0,0,0) 0, rgba(0,0,0,0) var(--faceb, 40%), rgba(0,0,0,.42) calc(var(--faceb, 40%) + 60px), rgba(0,0,0,.55) 100%);
 }
+
+/* ---------- v1.2.2 phones: bottom status line as a stock ticker when it doesn't fit ---------- */
+.strack { display: contents; }
+html.compact .status { justify-content: center; }
+html.compact .strack { display: flex; align-items: center; gap: 18px; flex: none; white-space: nowrap; }
+html.compact .status .msg { flex: none; overflow: visible; }
+html.compact .status.ticker { justify-content: flex-start; }
+html.compact .status.ticker .strack { animation: ticker122 var(--tkd, 12s) linear infinite; }
+html.compact .status.ticker .strack.clone .cursor { visibility: hidden; }
+@keyframes ticker122 { from { transform: translateX(0); } to { transform: translateX(calc(-1 * var(--tk, 0px))); } }
+@media (prefers-reduced-motion: reduce) { html.compact .status.ticker .strack { animation: none; } }
+html.compact .status:has(.strack[style*="wrap"]) { height: auto; min-height: calc(26px * var(--ui) + env(safe-area-inset-bottom, 0px)); }
+html.compact .strack { row-gap: 0; }
+html.compact .strack[style*="wrap"] > span { max-width: 100%; text-align: center; }
+html.compact .status .strack[style*="wrap"] { width: 100%; flex: 0 1 auto; min-width: 0; }
+/* reduced motion, very long line: the wrapped status bar grows upward; lift the toolbar above it */
+html.compact .toolwrap { bottom: calc(8px + var(--stath, 26px * var(--ui)) + env(safe-area-inset-bottom, 0px)); }

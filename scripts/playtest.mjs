@@ -337,8 +337,8 @@ await page.keyboard.press('Enter');
 await page.waitForTimeout(400);
 const access = await N(() => localStorage.getItem('numberz.access.v1'));
 check('"Sunday" (spaces ignored) opens the menu and is remembered on this device', access === 'ok', String(access));
-const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.2.1'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
-check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.2.1", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
+const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.2.2'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
+check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.2.2", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
 check('1.0: main menu buttons are all the same width and height', splash.sizes.length >= 3 && splash.sizes.every((b) => b.w === splash.sizes[0].w && b.h === splash.sizes[0].h && b.w >= 300 && b.h >= 60), JSON.stringify(splash.sizes));
 await shot('r11-n02-splash-menu.png');
 // ---------------------------------------------------------------- 1.1.1: looping background video on the title screen
@@ -431,17 +431,25 @@ s = await runUntil((st) => st.live[0], 20);
 check('L1: the raw 0 into the top pin goes LIVE, switches the CPU on and unlocks the Adder', s.live[0] && s.reached === 1 && s.cornersOn && s.unlocks.includes('adder'), JSON.stringify(s.states));
 const snd1 = await N(() => [...window.__numberz.audio.played]);
 check('0.9: the CPU switching on (Stage 1 L1) plays the power-up sound (once)', snd1.filter((x) => x === 'powerup').length === 1, snd1.slice(-6).join(' '));
-const tip2 = await N(() => document.querySelector('.tipbox')?.textContent ?? '');
-check('S1L2 tip appears at the start of level 2 and points at the corners', s.tip && /corners/i.test(tip2) && /unlock/i.test(tip2), tip2.slice(0, 100));
-const res1 = await N(() => { const el = document.querySelector('.card.result'); const sc = window.__numberz.lastScore; const w = window.__numberz.world; return { mine: [...w.buildings].filter((b) => b.type === 'belt' && !b.auto).length, card: !!el, txt: el?.textContent ?? '', stars: el?.querySelector('.stars')?.textContent ?? '', sc, best: JSON.parse(localStorage.getItem('numberz.scores.v1') ?? '{}') }; });
-check('0.8: L1 going live shows a results card: stars, this run vs best vs par for TIME / PARTS / AREA', res1.card && /THIS RUN/.test(res1.txt) && /BEST/.test(res1.txt) && /PAR/.test(res1.txt) && /TIME/.test(res1.txt) && /PARTS/.test(res1.txt) && /AREA/.test(res1.txt) && /^[★☆]{3}$/.test(res1.stars), res1.txt.slice(0, 160));
-check('0.8: …the score counts only the player\'s parts (not the 0 loop the game drew) and the best is saved (numberz.scores.v1)', !!res1.sc && res1.sc.score.parts >= 1 && res1.sc.score.parts === res1.mine && !!res1.best['story:1:1'] && res1.sc.res.first, JSON.stringify({ ...res1.sc?.score, playerTraces: res1.mine }));
 await page.waitForTimeout(400);
 await shot('r11-n13-results-card-stars.png');
 const rev = await N(() => { const w = window.__numberz.world; return { hidden: [...w.buildings].filter((b) => b.type === 'well' && w.glitchHidden(b)).length, shown: [...w.buildings].filter((b) => b.type === 'well').map((b) => w.wellValue(b)).sort((a, b) => a - b) }; });
 check('after L1 goes LIVE the glitches reveal their real numbers', rev.hidden === 0 && rev.shown.join() === '0,1,1,2,2,3,3,4,5,5,6,8', rev.shown.join(','));
 const s1draw = await N(() => window.__numberz.drawout);
 check('…and the 11 revealed glitches draw their numbers out as traces (the 0 does not)', !!s1draw && s1draw.strokes >= 8 && s1draw.cells.every((c) => c.v !== 0), JSON.stringify(s1draw && { strokes: s1draw.strokes, vals: s1draw.cells.map((c) => c.v).join('') }));
+// 1.2.2: the L2 tip waits until the glitches finish drawing themselves (the opening plays uncovered)
+const heldTip = await N(() => ({ intro: window.__numberz.intro, tip: window.__numberz.hud.tipOpen, card: !!document.querySelector('.card.result') }));
+check('1.2.2: while the glitches draw themselves after L1, the L2 tip and the results card are held back (opening uncovered)', heldTip.intro.on && heldTip.intro.held && !heldTip.tip && !heldTip.card, JSON.stringify(heldTip));
+await page.waitForFunction(() => !window.__numberz.intro.on, null, { timeout: 20000 }).catch(() => {});
+await page.waitForTimeout(200);
+const afterIntro = await N(() => ({ intro: window.__numberz.intro, card: !!document.querySelector('.card.result') }));
+check('1.2.2: once the opening is over, the held results card appears', !afterIntro.intro.held && afterIntro.card, JSON.stringify(afterIntro));
+s = await state();
+const tip2 = await N(() => document.querySelector('.tipbox')?.textContent ?? '');
+check('S1L2 tip appears at the start of level 2 and points at the corners', s.tip && /corners/i.test(tip2) && /unlock/i.test(tip2), tip2.slice(0, 100));
+const res1 = await N(() => { const el = document.querySelector('.card.result'); const sc = window.__numberz.lastScore; const w = window.__numberz.world; return { mine: [...w.buildings].filter((b) => b.type === 'belt' && !b.auto).length, card: !!el, txt: el?.textContent ?? '', stars: el?.querySelector('.stars')?.textContent ?? '', sc, best: JSON.parse(localStorage.getItem('numberz.scores.v1') ?? '{}') }; });
+check('0.8: L1 going live shows a results card: stars, this run vs best vs par for TIME / PARTS / AREA', res1.card && /THIS RUN/.test(res1.txt) && /BEST/.test(res1.txt) && /PAR/.test(res1.txt) && /TIME/.test(res1.txt) && /PARTS/.test(res1.txt) && /AREA/.test(res1.txt) && /^[★☆]{3}$/.test(res1.stars), res1.txt.slice(0, 160));
+check('0.8: …the score counts only the player\'s parts (not the 0 loop the game drew) and the best is saved (numberz.scores.v1)', !!res1.sc && res1.sc.score.parts >= 1 && res1.sc.score.parts === res1.mine && !!res1.best['story:1:1'] && res1.sc.res.first, JSON.stringify({ ...res1.sc?.score, playerTraces: res1.mine }));
 await page.waitForTimeout(1500);
 await shot('r11-n04-stage1-reveal-drawout.png');
 const hl2 = await N(() => [...document.querySelectorAll('.toolbar .tool.hl')].map((b) => b.textContent));
@@ -1404,6 +1412,13 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
     await T(() => window.__numberz.skipDrawout());
     await tp.waitForFunction(() => !window.__numberz.drawout && !window.__numberz.camAnim, null, { timeout: 8000 }).catch(() => {});
     await tp.waitForTimeout(300);
+    const hidden0 = await T(() => ({ compact: document.documentElement.classList.contains('compact'), shown: getComputedStyle(document.querySelector('.touchbar')).display !== 'none', tool: window.__numberz.input.tool }));
+    if (hidden0.compact) {
+      check(`1.2.2 ${tag}: phone with no tool selected: the ROTATE / SWAP / DELETE / UNDO / REDO row is hidden`, !hidden0.shown && hidden0.tool === null, JSON.stringify(hidden0));
+      await tp.tap('.toolbar .tool[data-tool="belt"]'); await tp.waitForTimeout(200);
+    } else {
+      check(`1.2.2 ${tag}: tablet / desktop touch: the row stays visible with no tool selected (unchanged)`, hidden0.shown && hidden0.tool === null, JSON.stringify(hidden0));
+    }
     // the touch bar: shown, every button >= 44 px, clear of the toolbar, the top-right panels and the screen edges
     const bar = await T(() => {
       const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
@@ -1418,6 +1433,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
     check(`1.2 ${tag}: touch buttons ROTATE / T / DELETE / UNDO / REDO shown, >= 44 px, on screen, clear of the toolbar and panels`,
       bar.touch && bar.shown && bar.labels.length === 5 && /ROTATE/.test(bar.labels[0]) && /^T/.test(bar.labels[1]) && /DELETE/.test(bar.labels[2]) && /UNDO/.test(bar.labels[3]) && /REDO/.test(bar.labels[4]) && bar.min >= 44 && bar.onScreen && bar.clear,
       `${bar.labels.join(' | ')} min ${bar.min} ${bar.layout}`);
+    if (hidden0.compact) { await tp.tap('.toolbar .tool[data-tool="belt"]'); await tp.waitForTimeout(200); } // back to no tool, as a fresh game
     const page0 = await T(() => ({ sx: scrollX, sy: scrollY, ta: getComputedStyle(document.querySelector('#floor')).touchAction, help: document.querySelector('.navnote')?.textContent ?? '' }));
     check(`1.2 ${tag}: the board canvas is touch-action: none (no page scroll / zoom), the nav note says drag / pinch`, page0.ta === 'none' && /Drag/.test(page0.help) && /Pinch/.test(page0.help), JSON.stringify(page0));
     await tp.tap('.navnote .x');
@@ -1570,8 +1586,8 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
       const fb = parseFloat(el.style.getPropertyValue('--faceb')); const logo = el.querySelector('.logo canvas').getBoundingClientRect(); const sub = el.querySelector('.logosub')?.textContent;
       const menu = el.querySelector('.menu').getBoundingClientRect();
       return { portrait: el.classList.contains('portrait'), bg: cs.backgroundImage.slice(0, 60), fb, logoTop: logo.top, menuB: menu.bottom, menuR: menu.right, menuL: menu.left, sub }; });
-    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.2.1`,
-      ti.portrait && /^linear-gradient/.test(ti.bg) && ti.fb > 40 && ti.fb <= ti.logoTop + 30 && ti.menuB <= vh && ti.menuL >= 0 && ti.menuR <= vw && /BUILD 1\.2\.1/.test(ti.sub ?? ''), JSON.stringify(ti));
+    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.2.2`,
+      ti.portrait && /^linear-gradient/.test(ti.bg) && ti.fb > 40 && ti.fb <= ti.logoTop + 30 && ti.menuB <= vh && ti.menuL >= 0 && ti.menuR <= vw && /BUILD 1\.2\.2/.test(ti.sub ?? ''), JSON.stringify(ti));
     // fresh save: the welcome tip fits the phone and uses touch wording; every popup fits a 360 px screen
     await startStory(p, T);
     const tip = await T(() => { const el = document.querySelector('.tipbox'); const r = el.getBoundingClientRect(); return { open: getComputedStyle(el).display !== 'none', l: r.left, r: r.right, t: r.top, b: r.bottom, sw: el.scrollWidth, cw: el.clientWidth, txt: el.textContent }; });
@@ -1608,6 +1624,9 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
     await startStory(p, T);
     await p.tap('.tipbox .go');
     await settle(p, T);
+    const hid = await T(() => getComputedStyle(document.querySelector('.touchbar')).display !== 'none');
+    check('1.2.2 phone: with no tool selected the touch row is hidden', hid === false, String(hid));
+    await p.tap('.toolbar .tool[data-tool="belt"]'); await p.waitForTimeout(200);
     const lay = await T(new Function(`${box} const tr = document.querySelector('.topright'); const tb = [...document.querySelectorAll('.touchbar button')].map(box);
       return { compact: document.documentElement.classList.contains('compact'), topright: getComputedStyle(tr).display, brand: getComputedStyle(document.querySelector('.brand')).display,
         bar: box(document.querySelector('.mbar')), goal: document.querySelector('.mgoal').textContent, menuBtn: box(document.querySelector('.mmenubtn')), tb, toolbar: box(document.querySelector('.toolbar')),
@@ -1616,6 +1635,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
       lay.compact && lay.topright === 'none' && lay.brand === 'none' && inView(lay.bar, vw, vh) && lay.bar.h <= 48 && lay.menuBtn.w >= 44 && lay.menuBtn.h >= 44,
       JSON.stringify({ bar: lay.bar, menuBtn: lay.menuBtn }));
     check('1.2.1 phone: the goal bar shows the stage, live count and the current target ("STAGE 1/3 · 0/4 ●○○○ · L1: …")', /^STAGE 1\/3\s*0\/\d+/.test(lay.goal) && /L1: 0 → \w+ PIN/.test(lay.goal), lay.goal);
+    await p.tap('.toolbar .tool[data-tool="belt"]'); await p.waitForTimeout(200); // back to no tool
     check('1.2.1 phone: the touch row is shorter (44 px tall, ≥ 44 wide), on screen, clear of the goal bar and the toolbar',
       lay.tb.length === 5 && lay.tb.every((b) => Math.round(b.h) === 44 && b.w >= 44 && inView(b, vw, vh) && !hit(b, lay.bar) && !hit(b, lay.toolbar)), JSON.stringify(lay.tb.map((b) => [Math.round(b.l), Math.round(b.t), Math.round(b.w), Math.round(b.h)])));
     // ☰ menu
@@ -1739,6 +1759,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
     await startStory(p, T);
     await p.tap('.tipbox .go');
     await settle(p, T);
+    await p.tap('.toolbar .tool[data-tool="belt"]'); await p.waitForTimeout(200);
     const L = await T(new Function(`${box} return { compact: document.documentElement.classList.contains('compact'), bar: box(document.querySelector('.mbar')), tb: [...document.querySelectorAll('.touchbar button')].map(box), toolbar: box(document.querySelector('.toolbar')) };`));
     await p.tap('.mmenubtn'); await p.waitForTimeout(150);
     const mb = await T(new Function(`${box} return [...document.querySelectorAll('.mmenu button')].filter((b) => b.style.display !== 'none').map(box);`));
@@ -1764,6 +1785,98 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
     check('1.2.1 desktop: no page errors', errs.length === 0, errs.slice(0, 2).join(' | '));
     await ctx.close();
   }
+}
+
+// ---------------------------------------------------------------- 1.2.2: opening camera + sound, results card timer + pause, phone ticker
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  await ctx.addInitScript(() => { localStorage.setItem('numberz.access.v1', 'ok'); });
+  const p = await ctx.newPage();
+  const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  const T = (fn, arg) => p.evaluate(fn, arg);
+  await p.goto(new URL('/?seed=42', url).href);
+  await p.waitForSelector('.splash .menu');
+  await p.click('.splash .story');
+  await p.waitForTimeout(600);
+  await T(() => { window.__numberz.hud.hideTipBox(); window.__numberz.playSandbox({ hub: 6, wells: 28, tools: 'all', disabled: [], negatives: false, big: false, extreme: false, seed: 777 }); });
+  await p.waitForTimeout(1500);
+  const fr = await T(() => {
+    const n = window.__numberz, d = n.drawout, c = n.camera, w = n.world;
+    if (!d) return null;
+    const pts = d.cells.map((st) => [st.gx, st.gy]);
+    const h = w.hub;
+    const all = [...w.buildings].filter((b) => b.type === 'belt' && !b.auto).map((b) => [b.x, b.y]);
+    const on = (x, y) => { const [sx, sy] = c.worldToScreen(x, y); return sx >= 0 && sx <= c.width && sy >= 0 && sy <= c.height; };
+    return { intro: n.intro, strokes: d.strokes, laid: d.laid, glitchOn: pts.every(([x, y]) => on(x + 0.5, y + 0.5)), drawnOn: all.every(([x, y]) => on(x + 0.5, y + 0.5)), drawn: all.length,
+      cpuOn: on(h.x, h.y) && on(h.x + h.size, h.y + h.size), scale: c.scale, ticks: n.audio.played.filter((x) => x.startsWith('drawtick')).length,
+      tip: n.hud.tipOpen, nav: n.hud.navOpen, toasts: document.querySelectorAll('.toast').length };
+  });
+  check('1.2.2 opening: during the sandbox draw-out the camera shows every glitch, every square drawn so far and the CPU',
+    !!fr && fr.intro.on && fr.strokes >= 21 && fr.laid > 0 && fr.glitchOn && fr.drawnOn && fr.cpuOn, JSON.stringify(fr));
+  check('1.2.2 opening: a soft tick plays as the numbers draw themselves', !!fr && fr.ticks >= 3, JSON.stringify({ ticks: fr?.ticks }));
+  check('1.2.2 opening: no tips, notes or toasts on screen while the streams draw themselves', !!fr && !fr.tip && !fr.nav && fr.toasts === 0, JSON.stringify({ tip: fr?.tip, nav: fr?.nav, toasts: fr?.toasts }));
+  await p.waitForFunction(() => !window.__numberz.intro.on, null, { timeout: 25000 }).catch(() => {});
+  const SCORE = () => window.__numberz.hud.showResult({ time: 61, parts: 12, area: 30, stars: 2, par: { time: 90, parts: 10, area: 40 } }, { first: false, best: { time: 50, parts: 10, area: 30, stars: 3 }, isNew: { time: false, parts: false, area: false, stars: false } }, 'STAGE 1 · L3 = 8');
+  await T(() => { window.__numberz.setPaused(false); });
+  const t0 = await T(() => window.__numberz.world.tick);
+  await T(SCORE);
+  await p.waitForTimeout(600);
+  const pz = await T((t0) => ({ card: !!document.querySelector('.card.result'), paused: window.__numberz.paused, hold: window.__numberz.resultHold, tick: window.__numberz.world.tick, t0 }), t0);
+  await p.waitForTimeout(1500);
+  const pz2 = await T(() => window.__numberz.world.tick);
+  check('1.2.2 results card: while it shows, the game is paused (the simulation clock and run timer stand still)', pz.card && pz.paused && pz.hold && pz2 === pz.tick, JSON.stringify({ ...pz, later: pz2 }));
+  await p.waitForTimeout(2200);
+  const mid = await T(() => !!document.querySelector('.card.result'));
+  await p.waitForFunction(() => !document.querySelector('.card.result'), null, { timeout: 4000 }).catch(() => {});
+  await p.waitForTimeout(300);
+  const end = await T((tick) => ({ card: !!document.querySelector('.card.result'), paused: window.__numberz.paused, moved: window.__numberz.world.tick > tick }), pz.tick);
+  check('1.2.2 results card: still up after ~4.3 s, gone by ~5.5 s, and the game plays on again', mid && !end.card && !end.paused && end.moved, JSON.stringify({ mid, ...end }));
+  await T(() => { window.__numberz.setPaused(true); });
+  await T(SCORE);
+  await p.waitForTimeout(300);
+  await p.click('.card.result .x');
+  await p.waitForTimeout(200);
+  const mp = await T(() => ({ card: !!document.querySelector('.card.result'), paused: window.__numberz.paused }));
+  check('1.2.2 results card: the X closes it early; if the player had paused before, it stays paused', !mp.card && mp.paused, JSON.stringify(mp));
+  await T(() => window.__numberz.setPaused(false));
+  await T(SCORE);
+  await p.waitForTimeout(300);
+  await p.click('.card.result .x');
+  await p.waitForTimeout(200);
+  const xr = await T(() => ({ card: !!document.querySelector('.card.result'), paused: window.__numberz.paused }));
+  check('1.2.2 results card: closing it with the X resumes play', !xr.card && !xr.paused, JSON.stringify(xr));
+  check('1.2.2 desktop: no page errors', errs.length === 0, errs.slice(0, 2).join(' | '));
+  await ctx.close();
+}
+// phone: bottom status line ticker
+for (const reduced of [false, true]) {
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, reducedMotion: reduced ? 'reduce' : 'no-preference' });
+  await ctx.addInitScript(() => { localStorage.setItem('numberz.access.v1', 'ok'); });
+  const p = await ctx.newPage();
+  const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  const T = (fn, arg) => p.evaluate(fn, arg);
+  await p.goto(new URL('/?seed=42', url).href);
+  await p.waitForSelector('.splash .menu');
+  await p.tap('.splash .story');
+  await p.waitForTimeout(700);
+  await T(() => { document.querySelector('.tipbox .go')?.click(); window.__numberz.skipDrawout(); });
+  await p.waitForTimeout(600);
+  const tk = await T(() => {
+    const st = document.querySelector('.status'), tr = st.querySelector('.strack');
+    return { compact: document.documentElement.classList.contains('compact'), ticker: st.classList.contains('ticker'), text: st.textContent.replace(/\s+/g, ' ').trim(),
+      clones: st.querySelectorAll('.strack.clone').length, anim: getComputedStyle(tr).animationName, cw: st.clientWidth,
+      trackW: tr.getBoundingClientRect().width, font: parseFloat(getComputedStyle(tr).fontSize), statusFont: parseFloat(getComputedStyle(st).fontSize),
+      fits: [...tr.children].every((e) => { const r = e.getBoundingClientRect(), b = st.getBoundingClientRect(); return r.left >= b.left - 1 && r.right <= b.right + 1 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && e.scrollWidth <= e.clientWidth + 1; }) };
+  });
+  if (!reduced) {
+    check('1.2.2 phone 320 px: the bottom status line scrolls like a ticker when it does not fit (repeated line, moving animation)',
+      tk.compact && tk.ticker && tk.clones === 1 && tk.anim === 'ticker122' && /NUMBERS/.test(tk.text) && /FPS/.test(tk.text), JSON.stringify(tk));
+  } else {
+    check('1.2.2 phone 320 px, reduced motion: no scrolling; the whole bottom line is shrunk so it fits and shows everything',
+      tk.compact && !tk.ticker && tk.anim === 'none' && tk.fits && /FPS/.test(tk.text) && /NUMBERS/.test(tk.text), JSON.stringify(tk));
+  }
+  check(`1.2.2 phone ticker` + (reduced ? ' (reduced motion)' : '') + ': no page errors', errs.length === 0, errs.slice(0, 2).join(' | '));
+  await ctx.close();
 }
 
 // ---------------------------------------------------------------- stress: hundreds of tokens (negatives too)

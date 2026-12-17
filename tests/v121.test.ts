@@ -292,10 +292,10 @@ describe('1.2.1 title screen, welcome tip, version', () => {
     const touchText = block.slice(block.indexOf('? \''), block.indexOf(": '"));
     expect(touchText).not.toMatch(/hit \[1\]/);
   });
-  it('version 1.2.1, "Math Matrix // BUILD 1.2.1", saves still v10', async () => {
+  it('version 1.2.2, "Math Matrix // BUILD 1.2.2", saves still v10', async () => {
     const { readFileSync } = await node('node:fs');
-    expect(pkg.version).toBe('1.2.1');
-    expect(readFileSync('src/ui/hud.ts', 'utf8').match(/Math Matrix \/\/ BUILD 1\.2\.1['<]/g)?.length).toBe(2);
+    expect(pkg.version).toBe('1.2.2');
+    expect(readFileSync('src/ui/hud.ts', 'utf8').match(/Math Matrix \/\/ BUILD 1\.2\.2['<]/g)?.length).toBe(2);
     expect(serialize(new World(5), new Camera()).version).toBe(10);
   });
 });

@@ -4,6 +4,7 @@
  * solder pads, tools as small chips, the hub as a CPU with a lit core.
  */
 import { Camera, FLOOR_HALF } from './camera';
+import { cpuSmallLabelsShown } from '../ui/cues122';
 import { DX, DY, leftOf, opposite, rightOf, type Dir } from './dirs';
 import { OFF_ZERO_COLOR, colorFor, setColorCap } from './numbers';
 import { FONT, SpriteCache, TOKEN_R, drawTokenShape, hexA } from './sprites';
@@ -815,7 +816,7 @@ function drawHub(g: CanvasRenderingContext2D, cam: Camera, w: World, h: Building
       g.beginPath(); g.arc(tx, ty, tr * 1.45, 0, 7); g.stroke();
       g.globalAlpha = 1;
     }
-    if (s * ui >= 26) {
+    if (cpuSmallLabelsShown(s, ui)) { // v1.2.2: L1-L4 tags hide when zoomed out
       g.font = `700 ${Math.max(MIN_LABEL * ui * 0.9, s * 0.1 * ui)}px ${FONT}`;
       g.fillStyle = hexA(STATE_COLOR[st], 0.9);
       // beside the token along the CPU edge (not toward the middle, where it collided with the core's label)
@@ -843,12 +844,18 @@ function drawHub(g: CanvasRenderingContext2D, cam: Camera, w: World, h: Building
       g.font = `700 ${s * 0.12}px ${FONT}`; g.fillStyle = hexA(CYAN, maxed ? 0.9 : 0.3);
       g.fillText(maxed ? 'MAX' : '—', cx, cy);
     }
-    if (s * ui >= 34) {
+    if (cpuSmallLabelsShown(s, ui)) { // v1.2.2: unlock lines hide when zoomed out
       g.font = `700 ${Math.max(MIN_LABEL * ui * 0.85, s * 0.09 * ui)}px ${FONT}`;
       g.fillStyle = hexA(CYAN, tier || maxed ? 0.8 : 0.3);
       // what this tier unlocks, e.g. "TL → MULTIPLY"
       const next = tier ? TIER_SHORT[tier.unlocks[0]] ?? '' : maxed ? 'DONE' : 'OFF';
-      g.fillText(`${CORNER_SHORT[track]} ${tier ? `${w.upCount[track]}/${tier.count} → ` : ''}${next}`, cx, cy + (ly === 0 ? 0.4 : -0.4) * s);
+      // v1.2.2: just OUTSIDE the CPU, above the top edge (TL / TR) or below the bottom edge (BL / BR), hugging its
+      // corner, so the line never crosses the ring or the slot numbers
+      const leftSide = lx === 0;
+      g.textAlign = leftSide ? 'left' : 'right';
+      const [ux, uy] = cam.worldToScreen(leftSide ? h.x - 0.1 : h.x + n + 0.1, ly === 0 ? h.y - 0.42 : h.y + n + 0.42);
+      g.fillText(`${CORNER_SHORT[track]} ${tier ? `${w.upCount[track]}/${tier.count} → ` : ''}${next}`, ux, uy);
+      g.textAlign = 'center';
     }
   });
 
