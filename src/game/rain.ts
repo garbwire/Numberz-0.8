@@ -3,7 +3,7 @@
  * It is slower and dimmer than the factory and never competes with tokens.
  * Cheap on purpose: ~24 frames a second, one glyph per active column per frame.
  */
-import type { Settings } from './settings';
+import { rainIsOff, rainOpacity, type Settings } from './settings';
 import { FONT } from './sprites';
 
 const CELL = 18; // pixels between columns / rows
@@ -31,9 +31,10 @@ export class Rain {
   }
 
   update(dt: number, s: Settings) {
-    if (s.rain === 'off') { this.canvas.style.display = 'none'; return; }
+    // v1.2.3: either rain slider at 0 turns rain off; density scales both how many columns fall and how bright
+    if (rainIsOff(s)) { this.canvas.style.display = 'none'; return; }
     this.canvas.style.display = 'block';
-    this.canvas.style.opacity = s.rain === 'dim' ? '0.16' : '0.34';
+    this.canvas.style.opacity = String(rainOpacity(s.rainDensity));
     this.acc += dt;
     if (this.acc < 1 / 24) return;
     const step = this.acc;

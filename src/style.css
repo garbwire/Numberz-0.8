@@ -479,3 +479,13 @@ html.compact .strack[style*="wrap"] > span { max-width: 100%; text-align: center
 html.compact .status .strack[style*="wrap"] { width: 100%; flex: 0 1 auto; min-width: 0; }
 /* reduced motion, very long line: the wrapped status bar grows upward; lift the toolbar above it */
 html.compact .toolwrap { bottom: calc(8px + var(--stath, 26px * var(--ui)) + env(safe-area-inset-bottom, 0px)); }
+
+/* ---------- v1.2.3: "Don't show again" on the goal-complete card, sandbox presets ---------- */
+.card.result .rhide { text-align: right; margin-top: 6px; }
+.card.result .dontshow { background: none; border: 1px solid #ffd84a55; color: #ffe9a0cc; border-radius: 5px; cursor: pointer;
+  font-family: var(--mono); font-size: 9px; letter-spacing: 1px; padding: 3px 7px; }
+.card.result .dontshow:hover { border-color: #ffd84a; color: #ffe9a0; }
+.panel.sandbox .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 4px 0 10px; }
+.panel.sandbox .presets .btn { padding: 7px 4px; font-size: 11px; letter-spacing: 1px; }
+html.compact .panel.sandbox .presets { grid-template-columns: repeat(2, 1fr); }
+html.compact .panel.sandbox .presets .btn { min-height: 44px; }

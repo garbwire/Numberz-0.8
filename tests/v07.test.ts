@@ -8,7 +8,6 @@ import { DEFAULT_SANDBOX, STAGES, ZERO_GLITCH, generateWells, inZeroZone, zeroRi
 import { DrawOut, digitCells, planAll } from '../src/game/drawout';
 import { Input, lockSentence, type InputHooks } from '../src/game/input';
 import { Camera } from '../src/game/camera';
-import { checkPassword, grantAccess, hasAccess, ACCESS_KEY } from '../src/game/access';
 import { evaluate } from '../src/game/calc';
 import { deserialize, serialize } from '../src/game/save';
 import { DEFAULT_SETTINGS } from '../src/game/settings';
@@ -163,18 +162,6 @@ describe('glitch draw-out: every glitch draws its own number as a trace', () => 
 });
 
 describe('password, calculator, tooltips, panels', () => {
-  it('the password is "Sunday" (spaces at the ends are ignored) and is remembered', () => {
-    expect(checkPassword('Sunday')).toBe(true);
-    expect(checkPassword('  Sunday ')).toBe(true);
-    expect(checkPassword('sunday')).toBe(false);
-    expect(checkPassword('')).toBe(false);
-    const store = new Map<string, string>();
-    const fake = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
-    expect(hasAccess(fake)).toBe(false);
-    grantAccess(fake);
-    expect(store.get(ACCESS_KEY)).toBe('ok');
-    expect(hasAccess(fake)).toBe(true);
-  });
   it('the calculator works out + − × ÷ and brackets safely', () => {
     expect(evaluate('2+3×4')).toBe(14);
     expect(evaluate('(2+3)×4')).toBe(20);

@@ -103,15 +103,15 @@ describe('1.2.2 CPU text and results card', () => {
     expect(r).toMatch(/ly === 0 \? h\.y - 0\.42 : h\.y \+ n \+ 0\.42/);
     expect(r).toMatch(/drawTokenShape\(g, w\.goals\[cur\], ccx, ccy - s \* 0\.05, Math\.max\(s \* 0\.3, 12 \* ui\)/);
   });
-  it('the results card closes itself after 5 s; the game pauses while it shows', async () => {
+  it('the results card closes itself after 5 s (1.2.3: it no longer pauses the game)', async () => {
     expect(RESULT_MS).toBe(5000);
     const hud = await src('src/ui/hud.ts'), main = await src('src/main.ts');
     expect(hud).toMatch(/setTimeout\(\(\) => this\.hideResult\(\), RESULT_MS\)/);
-    expect(main).toMatch(/syncResultPause\(\)/);
-    expect(main).toMatch(/pausedBeforeResult/);
+    expect(main).not.toMatch(/syncResultPause/);
+    expect(main).not.toMatch(/pausedBeforeResult/);
   });
-  it('version 1.2.2, saves still v10', () => {
-    expect(pkg.version).toBe('1.2.2');
+  it('version 1.2.3, saves still v10', () => {
+    expect(pkg.version).toBe('1.2.3');
     expect(serialize(new World(1), new Camera()).version).toBe(10);
   });
 });

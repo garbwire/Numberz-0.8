@@ -195,3 +195,21 @@ export function sandboxGoals(seed: number, cfg: SandboxConfig, wells: WellSpot[]
   if (depthOut) for (const v of pick) depthOut.set(v, depth.get(v)!); // v0.8: machine layers each goal needs (score par)
   return pick;
 }
+
+// =============================================================== v1.2.3 sandbox presets
+/** One-click difficulty presets at the top of the Sandbox setup. They fill in the controls, which stay editable. */
+export type SandboxPresetId = 'simple' | 'advanced' | 'extreme' | 'mathonly';
+export const SANDBOX_PRESET_LIST: [SandboxPresetId, string][] = [['simple', 'SIMPLE'], ['advanced', 'ADVANCED'], ['extreme', 'EXTREME'], ['mathonly', 'MATH ONLY']];
+export const SANDBOX_PRESETS: Record<SandboxPresetId, SandboxConfig> = {
+  simple: { hub: 3, wells: 12, tools: 'all', disabled: [], negatives: false, big: false, extreme: false },
+  advanced: { hub: 5, wells: 20, tools: 'corners', disabled: [], negatives: true, big: true, extreme: false },
+  extreme: { hub: 7, wells: 28, tools: 'corners', disabled: [], negatives: true, big: false, extreme: true },
+  // Math Only: no Splitter, Combine, Mirror, Negate, +1 / −1 ('incdec') or Sum ('root')
+  mathonly: { hub: 4, wells: 16, tools: 'all', disabled: ['splitter', 'combine', 'mirror', 'negate', 'incdec', 'root'], negatives: true, big: true, extreme: false },
+};
+/** True when two sandbox setups have the same choices (tool-off lists compared regardless of order). */
+export function samePreset(a: SandboxConfig, b: SandboxConfig): boolean {
+  const da = [...a.disabled].sort().join(','), db = [...b.disabled].sort().join(',');
+  return a.hub === b.hub && a.wells === b.wells && a.tools === b.tools && a.negatives === b.negatives
+    && capFor(a) === capFor(b) && da === db;
+}
