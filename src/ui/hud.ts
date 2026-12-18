@@ -6,14 +6,13 @@
 import { Camera } from '../game/camera';
 import type { Dir } from '../game/dirs';
 import { getColorCap, legend as colorLegend } from '../game/numbers';
-import { checkPassword, grantAccess, hasAccess } from '../game/access';
 import { evaluate } from '../game/calc';
 import { drawComponent, type ViewState } from '../game/render';
 import type { Settings } from '../game/settings';
 import { drawTokenShape } from '../game/sprites';
 import type { ToolId } from '../game/types';
 import { ALL_UNLOCKS, FLOW_WINDOW, STAGE_HOLD, TICK_HZ, TOOL_INFO, TOOL_ORDER, UPGRADES, World, tierLabel } from '../game/world';
-import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, capFor, type SandboxConfig } from '../game/board';
+import { DEFAULT_SANDBOX, LAST_STAGE, SANDBOX_PRESETS, SANDBOX_PRESET_LIST, STAGES, capFor, samePreset, type SandboxConfig } from '../game/board';
 import { STATE_COLOR, fmt } from '../game/render';
 import { lockSentence, lockText } from '../game/input';
 import { makeWordmark, GLYPHS } from './wordmark';
@@ -155,7 +154,7 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.2.2'));
+    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.2.3'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
@@ -759,8 +758,6 @@ export class Hud {
   private held: (() => void)[] = [];
   private heldResults: (() => void)[] = [];
   private tipHeldAside = false;
-  /** Called whenever the results card goes away (X, its own timer, or replaced). main.ts uses it to un-pause. */
-  onResultClosed: (() => void) | null = null;
   get cinematicHeld(): boolean { return this.cineHold; }
   /** Start / end the hold. When it ends, everything that waited is shown, in order. */
   setCinematicHold(on: boolean) {
@@ -992,6 +989,7 @@ export class Hud {
   get resultOpen(): boolean { return !!this.resultEl; }
   /** A small card (top left): this run vs your best and par for time, parts and area, and the stars. */
   showResult(sc: LevelScore, res: BestResult, title: string) {
+    if (this.settings.goalPopups === false) return; // v1.2.3: goal popups turned off (card button or Settings)
     if (this.cineHold) { this.heldResults.push(() => this.showResult(sc, res, title)); return; }
     this.lastResult = [sc, res, title];
     this.hideResult();
@@ -1007,8 +1005,15 @@ export class Hud {
         ${line('PARTS', String(sc.parts), String(res.best.parts), String(sc.par.parts), sc.parts <= sc.par.parts, res.isNew.parts)}
         ${line('AREA', String(sc.area), String(res.best.area), String(sc.par.area), sc.area <= sc.par.area, res.isNew.area)}
       </table>
-      <div class="rfoot dim">${res.first ? 'FIRST CLEAR' : res.isNew.stars ? 'NEW BEST' : `BEST ${star(res.best.stars)}`} · PAR ON 2 = ★★ · ON 3 = ★★★</div>`;
+      <div class="rfoot dim">${res.first ? 'FIRST CLEAR' : res.isNew.stars ? 'NEW BEST' : `BEST ${star(res.best.stars)}`} · PAR ON 2 = ★★ · ON 3 = ★★★</div>
+      <div class="rhide"><button class="btn dontshow" title="Goal popups can be turned back on in Settings">DON'T SHOW AGAIN</button></div>`;
     el.querySelector('.x')!.addEventListener('click', () => this.hideResult());
+    el.querySelector('.dontshow')!.addEventListener('click', () => {
+      this.settings.goalPopups = false;
+      this.actions.settingsChanged();
+      this.hideResult();
+      this.toast('GOAL POPUPS OFF · TURN THEM BACK ON IN SETTINGS');
+    });
     this.root.appendChild(el);
     this.resultEl = el;
     this.resultTimer = window.setTimeout(() => this.hideResult(), RESULT_MS);
@@ -1016,9 +1021,7 @@ export class Hud {
   private lastResult: [LevelScore, BestResult, string] | null = null;
   hideResult() {
     clearTimeout(this.resultTimer);
-    const was = !!this.resultEl;
     this.resultEl?.remove(); this.resultEl = null;
-    if (was) this.onResultClosed?.();
   }
   /** v1.2.2: the results card closes itself after this long (was 9 s). The ✕ still closes it early. */
 
@@ -1034,12 +1037,11 @@ export class Hud {
       <div class="setrow"><span>MUSIC</span><input type="range" min="0" max="1" step="0.05" data-k="musicVol"></div>
       <div class="setrow"><span>EFFECTS</span><input type="range" min="0" max="1" step="0.05" data-k="sfxVol"></div>
       <div class="sep"></div>
-      <div class="setrow"><span>DIGIT RAIN</span><span class="seg" data-k="rain">
-        <button class="btn" data-v="off">OFF</button><button class="btn" data-v="dim">DIM</button><button class="btn" data-v="on">ON</button></span></div>
-      <div class="setrow"><span>RAIN SPEED</span><input type="range" min="0.25" max="2" step="0.05" data-k="rainSpeed"></div>
-      <div class="setrow"><span>RAIN DENSITY</span><input type="range" min="0.1" max="1" step="0.05" data-k="rainDensity"></div>
+      <div class="setrow"><span>RAIN SPEED</span><input type="range" min="0" max="2" step="0.05" data-k="rainSpeed"></div>
+      <div class="setrow"><span>RAIN DENSITY</span><input type="range" min="0" max="1" step="0.05" data-k="rainDensity"></div>
+      <div class="setrow"><span>GOAL POPUPS</span><span class="seg" data-k="goalPopups"><button class="btn" data-v="true">ON</button><button class="btn" data-v="false">OFF</button></span></div>
       <div class="setrow"><span>TOOL PREVIEWS</span><span class="seg" data-k="previews"><button class="btn" data-v="false">OFF</button><button class="btn" data-v="true">ON</button></span></div>
-      <p class="small">Turn rain off if the game feels slow.</p>
+      <p class="small">Slide Rain Speed or Rain Density to 0 to turn rain off. Slide Music or Effects to 0 to silence them.</p>
       <div class="sep"></div>
       <div class="setrow"><span>CONTROLS</span><button class="btn ctl">⌨ SHOW ALL KEYS</button></div>
       <div class="setrow"><span>BOARD SEED</span><code class="seed">${this.actions.seed()}</code></div>
@@ -1064,7 +1066,10 @@ export class Hud {
       }));
     });
     p.querySelectorAll<HTMLInputElement>('input[type=range]').forEach((r) => r.addEventListener('input', () => {
-      (s as unknown as Record<string, unknown>)[r.dataset.k!] = parseFloat(r.value);
+      const k = r.dataset.k!;
+      (s as unknown as Record<string, unknown>)[k] = parseFloat(r.value);
+      // v1.2.3: every slider turns its setting off at 0. Raising Music or Effects above 0 also un-mutes sound.
+      if ((k === 'musicVol' || k === 'sfxVol') && parseFloat(r.value) > 0 && s.muted) { s.muted = false; refresh(); }
       this.actions.settingsChanged();
     }));
     p.querySelector('.reset')!.addEventListener('click', () => this.actions.mode() === 'sandbox'
@@ -1113,7 +1118,7 @@ export class Hud {
   /** Sandbox setup: CPU size, wells, tools (all or earn at corners), tool handicaps, negative goals. */
   showSandbox() {
     const p = h('div', 'panel sandbox');
-    const c: SandboxConfig = { ...DEFAULT_SANDBOX, disabled: [] };
+    let c: SandboxConfig = { ...DEFAULT_SANDBOX, disabled: [] };
     const names: Record<string, string> = {
       adder: 'Add', multiplier: 'Multiply', root: 'Sum', mirror: 'Mirror', splitter: 'Splitter', wormhole: 'Wormhole',
       incdec: '+1 / −1', subtractor: 'Subtract', repeater: 'Repeater', negate: 'Negate', factorial: 'Factorial', combine: 'Combine', exponent: 'Exponent',
@@ -1122,6 +1127,8 @@ export class Hud {
       <div class="ptitle">SANDBOX <button class="x" aria-label="Close">✕</button></div>
       <p class="small">Your own board. Glitches feed all 4 sides. Goals are random tool-made numbers. Your story save is kept.</p>
       ${this.actions.hasSave('sandbox') ? `<div class="setrow"><span>LAST SANDBOX · ${this.actions.hasSave('sandbox')}</span><button class="btn cont">CONTINUE ▸</button></div><div class="sep"></div>` : ''}
+      <div class="sub">PRESETS · CLICK ONE, THEN CHANGE ANYTHING YOU LIKE</div>
+      <div class="presets">${SANDBOX_PRESET_LIST.map(([id, label]) => `<button class="btn preset" data-p="${id}">${label}</button>`).join('')}</div>
       <div class="setrow"><span>CPU SIZE</span><span><input type="range" min="3" max="8" step="1" value="${c.hub}" class="hub"> <b class="hubv"></b></span></div>
       <div class="setrow"><span>GLITCHES</span><span><input type="range" min="8" max="40" step="1" value="${c.wells}" class="wells"> <b class="wellsv"></b></span></div>
       <div class="setrow"><span>TOOLS</span><span class="seg tools"><button class="btn" data-v="all">ALL UNLOCKED</button><button class="btn" data-v="corners">EARN AT CORNERS</button></span></div>
@@ -1131,13 +1138,28 @@ export class Hud {
       <div class="handicaps">${ALL_UNLOCKS.map((id) => `<label><input type="checkbox" data-id="${id}"> ${names[id] ?? id}</label>`).join('')}</div>
       <div class="setrow"><span>SEED</span><input type="text" class="seedin" placeholder="random" inputmode="numeric"></div>
       <div class="pfoot"><button class="btn no">CANCEL</button><button class="btn go">START SANDBOX ▸</button></div>`;
+    let preset: string | null = null;
+    // the TOOLS OFF boxes are the truth for which tools are off (read when a preset is compared and on START)
+    const readDisabled = () => { c.disabled = [...p.querySelectorAll<HTMLInputElement>('.handicaps input:checked')].map((i) => i.dataset.id!); };
     const sync = () => {
+      (p.querySelector('.hub') as HTMLInputElement).value = String(c.hub);
+      (p.querySelector('.wells') as HTMLInputElement).value = String(c.wells);
+      p.querySelectorAll<HTMLButtonElement>('.preset').forEach((b) => b.classList.toggle('on', b.dataset.p === preset && samePreset(c, (SANDBOX_PRESETS as Record<string, SandboxConfig>)[preset!])));
+      p.querySelectorAll<HTMLInputElement>('.handicaps input').forEach((i) => { i.checked = c.disabled.includes(i.dataset.id!); });
       (p.querySelector('.hubv') as HTMLElement).textContent = `${c.hub}×${c.hub} · ${4 * (c.hub - 2)} goals`;
       (p.querySelector('.wellsv') as HTMLElement).textContent = String(c.wells);
       p.querySelectorAll<HTMLButtonElement>('.tools button').forEach((b) => b.classList.toggle('on', b.dataset.v === c.tools));
       p.querySelectorAll<HTMLButtonElement>('.neg button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(c.negatives)));
       p.querySelectorAll<HTMLButtonElement>('.big button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(capFor(c))));
     };
+    p.querySelectorAll<HTMLButtonElement>('.preset').forEach((b) => b.addEventListener('click', () => {
+      preset = b.dataset.p!;
+      const pr = (SANDBOX_PRESETS as Record<string, SandboxConfig>)[preset];
+      c = { ...pr, disabled: [...pr.disabled] };
+      this.actions.sound?.('click');
+      sync();
+    }));
+    p.querySelectorAll<HTMLInputElement>('.handicaps input').forEach((i) => i.addEventListener('change', () => { readDisabled(); sync(); }));
     (p.querySelector('.hub') as HTMLInputElement).addEventListener('input', (e) => { c.hub = parseInt((e.target as HTMLInputElement).value, 10); sync(); });
     (p.querySelector('.wells') as HTMLInputElement).addEventListener('input', (e) => { c.wells = parseInt((e.target as HTMLInputElement).value, 10); sync(); });
     p.querySelectorAll<HTMLButtonElement>('.tools button').forEach((b) => b.addEventListener('click', () => { c.tools = b.dataset.v as 'all' | 'corners'; sync(); }));
@@ -1193,19 +1215,12 @@ export class Hud {
     const el = h('div', 'splash');
     const story = this.actions.hasSave('story');
     const sandbox = this.actions.hasSave('sandbox');
-    const locked = !hasAccess();
     const small = (t: string) => `<small>${t || '&nbsp;'}</small>`;
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">Math Matrix // BUILD 1.2.2</div>
-        ${locked ? `<form class="menu gate" autocomplete="off">
-          <div class="gtitle">ENTER PASSWORD</div>
-          <input class="pw" type="password" aria-label="Password" spellcheck="false">
-          <button class="btn enter" type="submit">ENTER${small('&nbsp;')}</button>
-          <div class="pwmsg"></div>
-        </form>` : ''}
-        <div class="menu"${locked ? ' style="display:none"' : ''}>
+        <div class="logosub">Math Matrix // BUILD 1.2.3</div>
+        <div class="menu">
           <button class="btn story">STORY${small(story ? `CONTINUE · ${story}` : 'NEW · 3 STAGES')}</button>
           ${story ? `<button class="btn newstory">NEW STORY${small('&nbsp;')}</button>` : ''}
           <button class="btn sandbox">SANDBOX${small(sandbox ? `CONTINUE · ${sandbox}` : 'YOUR BOARD · YOUR RULES')}</button>
@@ -1218,25 +1233,6 @@ export class Hud {
     el.querySelector('.logo')!.appendChild(makeLedLogo());
     // 1.1.1: the looping cat / matrix-rain video behind the menu (replaces the old title-screen rain canvas)
     this.attachSplashVideo(el);
-    const gate = el.querySelector<HTMLFormElement>('.gate');
-    if (gate) {
-      const pw = gate.querySelector<HTMLInputElement>('.pw')!;
-      gate.addEventListener('submit', (e) => {
-        e.preventDefault();
-        if (checkPassword(pw.value)) {
-          grantAccess();
-          gate.remove();
-          (el.querySelector('.menu') as HTMLElement).style.display = '';
-          this.actions.sound?.('unlock');
-        } else {
-          (gate.querySelector('.pwmsg') as HTMLElement).textContent = 'WRONG PASSWORD';
-          gate.classList.remove('shake'); void gate.offsetWidth; gate.classList.add('shake');
-          pw.select();
-          this.actions.sound?.('error');
-        }
-      });
-      setTimeout(() => pw.focus(), 50);
-    }
     el.querySelector('.story')!.addEventListener('click', () => { this.hideSplash(); this.actions.startStory(false); });
     el.querySelector('.newstory')?.addEventListener('click', () => this.confirm('NEW STORY?', 'Erase your story progress and restart at Stage 1', 'NEW STORY', () => { this.hideSplash(); this.actions.startStory(true); }));
     el.querySelector('.sandbox')!.addEventListener('click', () => {

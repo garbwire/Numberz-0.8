@@ -340,11 +340,11 @@ describe('1.2 touch button and ✓ / ✗ layout', () => {
 });
 
 describe('1.2 version, saves and page setup', () => {
-  it('version (now 1.2.2), "Math Matrix // BUILD 1.2.2" on the title screen and in the game', async () => {
+  it('version (now 1.2.2), "Math Matrix // BUILD 1.2.3" on the title screen and in the game', async () => {
     const { readFileSync } = await node('node:fs');
-    expect(pkg.version).toBe('1.2.2');
+    expect(pkg.version).toBe('1.2.3');
     const hud: string = readFileSync('src/ui/hud.ts', 'utf8');
-    expect(hud.match(/Math Matrix \/\/ BUILD 1\.2\.2['<]/g)?.length).toBe(2);
+    expect(hud.match(/Math Matrix \/\/ BUILD 1\.2\.3['<]/g)?.length).toBe(2);
   });
   it('the save format is still v10 (nothing touch-related is saved)', () => {
     const w = emptyWorld();

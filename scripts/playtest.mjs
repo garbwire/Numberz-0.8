@@ -323,22 +323,11 @@ await N(() => localStorage.clear());
 await page.goto(`${url}?seed=${P.seed}`);
 await page.waitForFunction(() => !!window.__numberz);
 await page.waitForTimeout(1200);
-// ---------------------------------------------------------------- 0.7: the password gate
-const gate = await N(() => { const el = document.querySelector('.splash'); return { pw: !!el?.querySelector('.pw'), story: !!el?.querySelector('.story') && getComputedStyle(el.querySelector('.story')).display !== 'none' && el.querySelector('.story').offsetParent !== null }; });
-check('title screen asks for the password before the menu (no STORY / SANDBOX yet)', gate.pw && !gate.story, JSON.stringify(gate));
-await page.fill('.splash .pw', 'sunday');
-await page.keyboard.press('Enter');
-await page.waitForTimeout(250);
-const wrong = await N(() => ({ msg: document.querySelector('.splash .pwmsg')?.textContent ?? '', menu: !!document.querySelector('.splash .story') && document.querySelector('.splash .story').offsetParent !== null }));
-check('a wrong password ("sunday", lower case) says WRONG PASSWORD and keeps the menu shut', /WRONG PASSWORD/.test(wrong.msg) && !wrong.menu, JSON.stringify(wrong));
-await page.fill('.splash .pw', ' Sunday ');
-await shot('r11-n01-password.png');
-await page.keyboard.press('Enter');
-await page.waitForTimeout(400);
-const access = await N(() => localStorage.getItem('numberz.access.v1'));
-check('"Sunday" (spaces ignored) opens the menu and is remembered on this device', access === 'ok', String(access));
-const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.2.2'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
-check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.2.2", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
+// ---------------------------------------------------------------- 1.2.3: no password; the title screen opens straight on the menu
+const gate = await N(() => { const el = document.querySelector('.splash'); return { pw: !!el?.querySelector('.pw, .gate'), story: !!el?.querySelector('.story') && el.querySelector('.story').offsetParent !== null, sandbox: !!el?.querySelector('.sandbox') && el.querySelector('.sandbox').offsetParent !== null }; });
+check('1.2.3 title screen: no password asked; STORY and SANDBOX are shown straight away', !gate.pw && gate.story && gate.sandbox, JSON.stringify(gate));
+const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.2.3'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
+check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.2.3", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
 check('1.0: main menu buttons are all the same width and height', splash.sizes.length >= 3 && splash.sizes.every((b) => b.w === splash.sizes[0].w && b.h === splash.sizes[0].h && b.w >= 300 && b.h >= 60), JSON.stringify(splash.sizes));
 await shot('r11-n02-splash-menu.png');
 // ---------------------------------------------------------------- 1.1.1: looping background video on the title screen
@@ -613,7 +602,7 @@ await N(() => window.__numberz.save());
 await page.reload();
 await page.waitForTimeout(1000);
 const contLabel = await N(() => document.querySelector('.splash .story')?.textContent ?? '');
-check('after a reload the password is not asked again', (await N(() => !!document.querySelector('.splash .story') && document.querySelector('.splash .story').offsetParent !== null)));
+check('1.2.3: after a reload the title screen shows the menu straight away (no password)', (await N(() => !!document.querySelector('.splash .story') && document.querySelector('.splash .story').offsetParent !== null)));
 await page.click('.splash .story');
 await page.waitForTimeout(400);
 const after = await state();
@@ -1297,7 +1286,7 @@ await page.reload();
 await page.waitForFunction(() => !!window.__numberz);
 await page.waitForTimeout(500);
 const afterReload = await N(() => ({ splash: !!document.querySelector('.splash'), sandbox: document.querySelector('.splash .sandbox')?.textContent ?? '', pw: !!document.querySelector('.splash .pw') }));
-check('1.0: a reload still shows the title screen with Sandbox Continue (password already remembered)', afterReload.splash && !afterReload.pw && /CONTINUE/.test(afterReload.sandbox), JSON.stringify(afterReload));
+check('1.0: a reload still shows the title screen with Sandbox Continue (no password)', afterReload.splash && !afterReload.pw && /CONTINUE/.test(afterReload.sandbox), JSON.stringify(afterReload));
 await page.click('.splash .sandbox');
 await page.waitForTimeout(500);
 const sbRestored = await N(() => ({ seed: window.__numberz.world.seed, hub: window.__numberz.world.hub.size, n: [...window.__numberz.world.buildings].length, mode: window.__numberz.world.mode }));
@@ -1398,7 +1387,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
   const sizes = [[390, 844, true], [844, 390, true], [768, 1024, true], [1280, 800, false]];
   for (const [vw, vh, mobile] of sizes) {
     const tctx = await browser.newContext({ viewport: { width: vw, height: vh }, hasTouch: true, isMobile: mobile, deviceScaleFactor: 1 });
-    await tctx.addInitScript(() => { localStorage.setItem('numberz.access.v1', 'ok'); });
+    await tctx.addInitScript(() => {  });
     const tp = await tctx.newPage();
     const terr = [];
     tp.on('pageerror', (e) => terr.push(e.message));
@@ -1560,7 +1549,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
   const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
   const openCtx = async (vw, vh, mobile = true, touch = true) => {
     const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, hasTouch: touch, isMobile: mobile, deviceScaleFactor: 1 });
-    await ctx.addInitScript(() => { localStorage.setItem('numberz.access.v1', 'ok'); });
+    await ctx.addInitScript(() => {  });
     const p = await ctx.newPage();
     const errs = [];
     p.on('pageerror', (e) => errs.push(e.message));
@@ -1586,8 +1575,8 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
       const fb = parseFloat(el.style.getPropertyValue('--faceb')); const logo = el.querySelector('.logo canvas').getBoundingClientRect(); const sub = el.querySelector('.logosub')?.textContent;
       const menu = el.querySelector('.menu').getBoundingClientRect();
       return { portrait: el.classList.contains('portrait'), bg: cs.backgroundImage.slice(0, 60), fb, logoTop: logo.top, menuB: menu.bottom, menuR: menu.right, menuL: menu.left, sub }; });
-    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.2.2`,
-      ti.portrait && /^linear-gradient/.test(ti.bg) && ti.fb > 40 && ti.fb <= ti.logoTop + 30 && ti.menuB <= vh && ti.menuL >= 0 && ti.menuR <= vw && /BUILD 1\.2\.2/.test(ti.sub ?? ''), JSON.stringify(ti));
+    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.2.3`,
+      ti.portrait && /^linear-gradient/.test(ti.bg) && ti.fb > 40 && ti.fb <= ti.logoTop + 30 && ti.menuB <= vh && ti.menuL >= 0 && ti.menuR <= vw && /BUILD 1\.2\.3/.test(ti.sub ?? ''), JSON.stringify(ti));
     // fresh save: the welcome tip fits the phone and uses touch wording; every popup fits a 360 px screen
     await startStory(p, T);
     const tip = await T(() => { const el = document.querySelector('.tipbox'); const r = el.getBoundingClientRect(); return { open: getComputedStyle(el).display !== 'none', l: r.left, r: r.right, t: r.top, b: r.bottom, sw: el.scrollWidth, cw: el.clientWidth, txt: el.textContent }; });
@@ -1790,7 +1779,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
 // ---------------------------------------------------------------- 1.2.2: opening camera + sound, results card timer + pause, phone ticker
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-  await ctx.addInitScript(() => { localStorage.setItem('numberz.access.v1', 'ok'); });
+  await ctx.addInitScript(() => {  });
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   const T = (fn, arg) => p.evaluate(fn, arg);
@@ -1824,34 +1813,34 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
   const pz = await T((t0) => ({ card: !!document.querySelector('.card.result'), paused: window.__numberz.paused, hold: window.__numberz.resultHold, tick: window.__numberz.world.tick, t0 }), t0);
   await p.waitForTimeout(1500);
   const pz2 = await T(() => window.__numberz.world.tick);
-  check('1.2.2 results card: while it shows, the game is paused (the simulation clock and run timer stand still)', pz.card && pz.paused && pz.hold && pz2 === pz.tick, JSON.stringify({ ...pz, later: pz2 }));
+  check('1.2.3 results card: while it shows, the game keeps playing (the simulation clock keeps moving)', pz.card && !pz.paused && pz2 > pz.tick, JSON.stringify({ ...pz, later: pz2 }));
   await p.waitForTimeout(2200);
   const mid = await T(() => !!document.querySelector('.card.result'));
   await p.waitForFunction(() => !document.querySelector('.card.result'), null, { timeout: 4000 }).catch(() => {});
   await p.waitForTimeout(300);
   const end = await T((tick) => ({ card: !!document.querySelector('.card.result'), paused: window.__numberz.paused, moved: window.__numberz.world.tick > tick }), pz.tick);
-  check('1.2.2 results card: still up after ~4.3 s, gone by ~5.5 s, and the game plays on again', mid && !end.card && !end.paused && end.moved, JSON.stringify({ mid, ...end }));
+  check('1.2.2 results card: still up after ~4.3 s, gone by ~5.5 s, and the game plays on', mid && !end.card && !end.paused && end.moved, JSON.stringify({ mid, ...end }));
   await T(() => { window.__numberz.setPaused(true); });
   await T(SCORE);
   await p.waitForTimeout(300);
   await p.click('.card.result .x');
   await p.waitForTimeout(200);
   const mp = await T(() => ({ card: !!document.querySelector('.card.result'), paused: window.__numberz.paused }));
-  check('1.2.2 results card: the X closes it early; if the player had paused before, it stays paused', !mp.card && mp.paused, JSON.stringify(mp));
+  check('1.2.3 results card: the X closes it early; a game the player paused stays paused', !mp.card && mp.paused, JSON.stringify(mp));
   await T(() => window.__numberz.setPaused(false));
   await T(SCORE);
   await p.waitForTimeout(300);
   await p.click('.card.result .x');
   await p.waitForTimeout(200);
   const xr = await T(() => ({ card: !!document.querySelector('.card.result'), paused: window.__numberz.paused }));
-  check('1.2.2 results card: closing it with the X resumes play', !xr.card && !xr.paused, JSON.stringify(xr));
+  check('1.2.3 results card: closing it with the X leaves play running', !xr.card && !xr.paused, JSON.stringify(xr));
   check('1.2.2 desktop: no page errors', errs.length === 0, errs.slice(0, 2).join(' | '));
   await ctx.close();
 }
 // phone: bottom status line ticker
 for (const reduced of [false, true]) {
   const ctx = await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, reducedMotion: reduced ? 'reduce' : 'no-preference' });
-  await ctx.addInitScript(() => { localStorage.setItem('numberz.access.v1', 'ok'); });
+  await ctx.addInitScript(() => {  });
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   const T = (fn, arg) => p.evaluate(fn, arg);
@@ -1879,6 +1868,132 @@ for (const reduced of [false, true]) {
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- 1.2.3: settings sliders, goal popups, sandbox presets, power-up sound
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  // old saved settings from before 1.2.3: rain turned OFF with the old buttons
+  await ctx.addInitScript(() => { if (!localStorage.getItem('numberz.settings.v1')) localStorage.setItem('numberz.settings.v1', JSON.stringify({ rain: 'off', rainSpeed: 0.6, rainDensity: 0.45, musicVol: 0.45, sfxVol: 0.7 })); });
+  const p = await ctx.newPage();
+  const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  const T = (fn, arg) => p.evaluate(fn, arg);
+  await p.goto(new URL('/?seed=42', url).href);
+  await p.waitForSelector('.splash .menu');
+  const menu = await T(() => ({ pw: !!document.querySelector('.splash .pw, .splash .gate'), story: document.querySelector('.splash .story')?.offsetParent !== null }));
+  check('1.2.3 title screen (fresh visit): menu shown without a password', !menu.pw && menu.story, JSON.stringify(menu));
+  const mig = await T(() => ({ s: { ...window.__numberz.settings }, rain: getComputedStyle(document.getElementById('rain')).display }));
+  check('1.2.3 old settings with rain OFF: rain stays off (density moved to 0)', mig.s.rainDensity === 0 && mig.rain === 'none', JSON.stringify(mig));
+  await p.click('.splash .settings');
+  await p.waitForSelector('.panel.settings');
+  const set0 = await T(() => ({ rainSeg: !!document.querySelector('.panel.settings .seg[data-k="rain"]'),
+    ranges: [...document.querySelectorAll('.panel.settings input[type=range]')].map((r) => `${r.dataset.k}:${r.min}-${r.max}`),
+    gp: [...document.querySelectorAll('.panel.settings .seg[data-k="goalPopups"] button')].map((b) => `${b.textContent}${b.classList.contains('on') ? '*' : ''}`).join(' ') }));
+  check('1.2.3 Settings: no DIGIT RAIN OFF/DIM/ON buttons; sliders MUSIC, EFFECTS, RAIN SPEED, RAIN DENSITY (rain sliders start at 0); GOAL POPUPS ON* OFF',
+    !set0.rainSeg && set0.ranges.join(' ') === 'musicVol:0-1 sfxVol:0-1 rainSpeed:0-2 rainDensity:0-1' && set0.gp === 'ON* OFF', JSON.stringify(set0));
+  const slide = async (k, v) => { const out = await T(([k, v]) => { const r = document.querySelector(`.panel.settings input[data-k="${k}"]`); r.value = String(v); r.dispatchEvent(new Event('input', { bubbles: true }));
+    const rc = document.getElementById('rain');
+    return { s: { ...window.__numberz.settings }, rainDisplay: getComputedStyle(rc).display, rainOpacity: +getComputedStyle(rc).opacity,
+      soundOn: [...document.querySelectorAll('.panel.settings .seg[data-k="muted"] button')].map((b) => `${b.textContent}${b.classList.contains('on') ? '*' : ''}`).join(' ') }; }, [k, v]); await p.waitForTimeout(150); return { ...out, ...(await T(() => { const rc = document.getElementById('rain'); return { rainDisplay: getComputedStyle(rc).display, rainOpacity: +getComputedStyle(rc).opacity }; })) }; };
+  let r = await slide('rainDensity', 0.5);
+  check('1.2.3 rain density 0.5 (speed above 0): rain on', r.rainDisplay === 'block' && r.s.rainDensity === 0.5, JSON.stringify(r));
+  const opHalf = r.rainOpacity;
+  r = await slide('rainDensity', 1);
+  check('1.2.3 rain density scales brightness: density 1 is brighter than 0.5', r.rainOpacity > opHalf, JSON.stringify({ opHalf, full: r.rainOpacity }));
+  r = await slide('rainSpeed', 0);
+  check('1.2.3 rain speed slid to 0: rain off', r.rainDisplay === 'none', JSON.stringify(r));
+  r = await slide('rainSpeed', 0.6);
+  check('1.2.3 rain speed slid back above 0: rain on again', r.rainDisplay === 'block', JSON.stringify(r));
+  r = await slide('rainDensity', 0);
+  check('1.2.3 rain density slid to 0: rain off', r.rainDisplay === 'none', JSON.stringify(r));
+  await slide('rainDensity', 0.45);
+  // sound sliders
+  r = await slide('musicVol', 0);
+  const g0 = await T(() => { const a = window.__numberz.audio; return { started: a.started }; });
+  r = await slide('sfxVol', 0);
+  check('1.2.3 music and effects sliders reach 0', r.s.musicVol === 0 && r.s.sfxVol === 0, JSON.stringify({ m: r.s.musicVol, x: r.s.sfxVol, ...g0 }));
+  await p.click('.panel.settings .seg[data-k="muted"] button[data-v="true"]');
+  r = await slide('musicVol', 0.5);
+  check('1.2.3 sound muted: sliding MUSIC above 0 turns sound back on', r.s.muted === false && r.s.musicVol === 0.5 && r.soundOn === 'ON* OFF', JSON.stringify(r));
+  await p.click('.panel.settings .seg[data-k="muted"] button[data-v="true"]');
+  r = await slide('sfxVol', 0.7);
+  check('1.2.3 sound muted: sliding EFFECTS above 0 turns sound back on', r.s.muted === false && r.s.sfxVol === 0.7, JSON.stringify(r));
+  await p.click('.panel.settings .x');
+  await p.click('.splash .story');
+  await p.waitForTimeout(800);
+  await T(() => { window.__numberz.hud.hideTipBox(); window.__numberz.playSandbox({ hub: 4, wells: 16, tools: 'all', disabled: [], negatives: false, big: false, extreme: false, seed: 555 }); });
+  await p.waitForFunction(() => !window.__numberz.intro.on, null, { timeout: 25000 }).catch(() => {});
+  const SCORE = () => window.__numberz.hud.showResult({ time: 61, parts: 12, area: 30, stars: 2, par: { time: 90, parts: 10, area: 40 } }, { first: false, best: { time: 50, parts: 10, area: 30, stars: 3 }, isNew: { time: false, parts: false, area: false, stars: false } }, 'SANDBOX · L2 = 8');
+  await T(() => { window.__numberz.setPaused(false); });
+  await T(SCORE);
+  await p.waitForTimeout(200);
+  const card = await T(() => ({ card: !!document.querySelector('.card.result'), btn: document.querySelector('.card.result .dontshow')?.textContent ?? null }));
+  check('1.2.3 goal-complete card has a "DON\'T SHOW AGAIN" button', card.card && card.btn === "DON'T SHOW AGAIN", JSON.stringify(card));
+  await p.click('.card.result .dontshow');
+  await p.waitForTimeout(200);
+  const hid = await T(() => ({ card: !!document.querySelector('.card.result'), gp: window.__numberz.settings.goalPopups, saved: JSON.parse(localStorage.getItem('numberz.settings.v1') ?? '{}').goalPopups }));
+  check('1.2.3 "DON\'T SHOW AGAIN" closes the card and saves goal popups OFF', !hid.card && hid.gp === false && hid.saved === false, JSON.stringify(hid));
+  await p.reload();
+  await p.waitForSelector('.splash .menu');
+  await p.click('.splash .sandbox').catch(() => {});
+  await p.waitForTimeout(300);
+  await p.keyboard.press('Escape').catch(() => {});
+  const kept = await T(() => window.__numberz.settings.goalPopups);
+  check('1.2.3 goal popups OFF is remembered after a reload', kept === false, String(kept));
+  // Settings: turn goal popups back on
+  await T(() => window.__numberz.hud.openSettings());
+  await p.waitForSelector('.panel.settings');
+  const gpOff = await T(() => document.querySelector('.panel.settings .seg[data-k="goalPopups"] button.on')?.textContent);
+  await p.click('.panel.settings .seg[data-k="goalPopups"] button[data-v="true"]');
+  const gpOn = await T(() => ({ on: document.querySelector('.panel.settings .seg[data-k="goalPopups"] button.on')?.textContent, gp: window.__numberz.settings.goalPopups }));
+  check('1.2.3 Settings GOAL POPUPS shows OFF after "Don\'t show again", and ON turns them back on', gpOff === 'OFF' && gpOn.on === 'ON' && gpOn.gp === true, JSON.stringify({ gpOff, ...gpOn }));
+  await T(() => window.__numberz.hud.closeOverlay());
+  // sandbox presets from the title screen
+  await T(() => window.__numberz.hud.showSandbox());
+  await p.waitForSelector('.panel.sandbox');
+  const presetNames = await T(() => [...document.querySelectorAll('.panel.sandbox .presets .preset')].map((b) => b.textContent).join('|'));
+  check('1.2.3 Sandbox setup: preset buttons SIMPLE | ADVANCED | EXTREME | MATH ONLY', presetNames === 'SIMPLE|ADVANCED|EXTREME|MATH ONLY', presetNames);
+  const readSetup = () => T(() => { const q = document.querySelector('.panel.sandbox'); return {
+    hub: +q.querySelector('.hub').value, wells: +q.querySelector('.wells').value,
+    tools: q.querySelector('.tools button.on')?.dataset.v, neg: q.querySelector('.neg button.on')?.dataset.v, big: q.querySelector('.big button.on')?.dataset.v,
+    off: [...q.querySelectorAll('.handicaps input:checked')].map((i) => i.dataset.id).sort().join(','),
+    on: q.querySelector('.presets .preset.on')?.textContent ?? null }; });
+  const want = {
+    SIMPLE: { hub: 3, wells: 12, tools: 'all', neg: 'false', big: '99', off: '' },
+    ADVANCED: { hub: 5, wells: 20, tools: 'corners', neg: 'true', big: '999', off: '' },
+    EXTREME: { hub: 7, wells: 28, tools: 'corners', neg: 'true', big: '9999', off: '' },
+    'MATH ONLY': { hub: 4, wells: 16, tools: 'all', neg: 'true', big: '999', off: ['combine', 'incdec', 'mirror', 'negate', 'root', 'splitter'].join(',') },
+  };
+  for (const [name, w] of Object.entries(want)) {
+    await p.click(`.panel.sandbox .presets .preset:text-is("${name}")`);
+    await p.waitForTimeout(100);
+    const got = await readSetup();
+    const ok = Object.entries(w).every(([k, v]) => String(got[k]) === String(v)) && got.on === name;
+    check(`1.2.3 preset ${name} fills in the Sandbox controls`, ok, JSON.stringify(got));
+  }
+  // still editable: change the CPU size, the preset highlight goes away
+  await T(() => { const h = document.querySelector('.panel.sandbox .hub'); h.value = '6'; h.dispatchEvent(new Event('input', { bubbles: true })); });
+  const edited = await readSetup();
+  check('1.2.3 after a preset, the controls stay editable (CPU size changed to 6, preset no longer highlighted)', edited.hub === 6 && edited.on === null && edited.off === want['MATH ONLY'].off, JSON.stringify(edited));
+  await p.click('.panel.sandbox .presets .preset:text-is("MATH ONLY")');
+  await p.click('.panel.sandbox .go');
+  await p.waitForTimeout(800);
+  const started = await T(() => { const w = window.__numberz.world; return { mode: w.mode, size: w.hub.size, sb: w.sandbox ? { ...w.sandbox, disabled: [...w.sandbox.disabled].sort().join(',') } : null,
+    splitter: w.isUnlocked ? w.isUnlocked('splitter') : null }; });
+  check('1.2.3 START SANDBOX after MATH ONLY: 4×4 CPU, 16 glitches, negatives on, max 999, the six tools off',
+    started.mode === 'sandbox' && started.size === 4 && started.sb?.wells === 16 && started.sb?.negatives === true && started.sb?.big === true && !started.sb?.extreme && started.sb?.disabled === want['MATH ONLY'].off, JSON.stringify(started));
+  check('1.2.3 settings / presets: no page errors', errs.length === 0, errs.slice(0, 2).join(' | '));
+  await ctx.close();
+}
+{
+  // old saved settings with rain ON: rain stays visible
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await ctx.addInitScript(() => { localStorage.setItem('numberz.settings.v1', JSON.stringify({ rain: 'on', rainSpeed: 1, rainDensity: 0.8 })); });
+  const p = await ctx.newPage();
+  await p.goto(new URL('/', url).href);
+  await p.waitForSelector('.splash .menu');
+  const on = await p.evaluate(() => ({ d: window.__numberz.settings.rainDensity, sp: window.__numberz.settings.rainSpeed, disp: getComputedStyle(document.getElementById('rain')).display }));
+  check('1.2.3 old settings with rain ON: speed and density kept, rain still visible', on.d === 0.8 && on.sp === 1 && on.disp === 'block', JSON.stringify(on));
+  await ctx.close();
+}
 // ---------------------------------------------------------------- stress: hundreds of tokens (negatives too)
 await N(() => {
   const w = window.__numberz.world;

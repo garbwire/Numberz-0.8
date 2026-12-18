@@ -74,7 +74,7 @@ let navZoomed = false;
 const hud = new Hud(document.getElementById('hud')!, {
   selectTool: (t) => input.selectTool(t),
   toggleDelete: () => input.toggleDelete(),
-  togglePause: () => { paused = !paused; pauseToggles++; },
+  togglePause: () => { paused = !paused; },
   clearFloor: () => { input.history.begin(world); world.clearFloor(); input.history.commit(world); onEdit(); hud.toast('BOARD CLEARED · CTRL+Z UNDOES'); },
   resetSave: () => resetGame(),
   nextStage: () => startNextStage(),
@@ -105,7 +105,7 @@ hud.setUiScale(settings.uiScale);
 const input = new Input(canvas, camera, () => world, {
   onEdit: () => onEdit(),
   onDenied: (msg) => { deniedMsg = msg; deniedUntil = performance.now() + 2800; sfx('error'); },
-  togglePause: () => { paused = !paused; pauseToggles++; },
+  togglePause: () => { paused = !paused; },
   toggleHelp: () => hud.toggleHelp(),
   closeOverlays: () => hud.closeOverlay(),
   isModalOpen: () => hud.modalOpen,
@@ -429,7 +429,7 @@ function handleEvents() {
     } else if (e.kind === 'scored') {
       const res = recordBest(bestKey(world, e.level - 1), e.score);
       lastScore = { score: e.score, res };
-      hud.showResult(e.score, res, `${world.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${world.stage}`} · L${e.level} = ${fmt(world.goals[e.level - 1])}`);
+      if (settings.goalPopups) hud.showResult(e.score, res, `${world.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${world.stage}`} · L${e.level} = ${fmt(world.goals[e.level - 1])}`);
     } else if (e.kind === 'unlock') {
       dirty = true;
       sfx('level');
@@ -574,32 +574,6 @@ function routeHud() {
   return { ready: true, valid: c.valid, anchor: { left: l, top: t, right: r, bottom: b } };
 }
 
-/**
- * v1.2.2: while the level results card is showing, the game (simulation + run timer) pauses.
- * When the card closes (after ~5 s or with the X) play resumes, unless the player had paused before the card.
- * A manual pause pressed while the card is up is kept afterwards.
- */
-let resultHold = false;
-let pausedBeforeResult = false;
-let resultToggles = 0;
-let pauseToggles = 0;
-function syncResultPause() {
-  const open = hud.resultOpen;
-  if (open && !resultHold) {
-    resultHold = true;
-    pausedBeforeResult = paused;
-    resultToggles = pauseToggles;
-    paused = true;
-  } else if (open) {
-    if (pauseToggles !== resultToggles) { pausedBeforeResult = paused; resultToggles = pauseToggles; }
-    paused = true;
-  } else if (resultHold) {
-    resultHold = false;
-    // a stage-complete screen pauses on its own; don't undo that
-    paused = pausedBeforeResult || (world.stageComplete && !hud.splashOpen && hud.overlayName === 'level');
-  }
-}
-
 let acc = 0;
 let lastT = performance.now();
 let hudAcc = 0;
@@ -609,7 +583,6 @@ function frame(t: number) {
   fps = fps * 0.95 + (1 / Math.max(realDt, 0.001)) * 0.05;
   input.update(realDt);
   updateDrawout(realDt);
-  syncResultPause();
   // ---- the clock: fixed steps
   if (!paused && !hud.modalOpen) {
     acc += realDt;
@@ -684,5 +657,4 @@ void CORNER_SHORT;
   colorFor: (v: number) => colorFor(v),
   get lastScore() { return lastScore; },
   get intro() { return { on: introOn, returning: introReturn, held: hud.cinematicHeld }; },
-  get resultHold() { return resultHold; },
 };
