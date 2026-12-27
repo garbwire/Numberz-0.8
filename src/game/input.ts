@@ -154,6 +154,7 @@ export class Input {
     if (t && !this.world().isUnlocked(t)) {
       const w = this.world();
       if (w.sandbox?.disabled.includes(t)) this.hooks.onDenied(`${TOOL_INFO[t].label} IS OFF IN THIS SANDBOX`);
+      else if (w.mode === 'survival') this.hooks.onDenied(`${TOOL_INFO[t].label} LOCKED · UNLOCK IN SURVIVAL DRAFT`);
       else this.hooks.onDenied(`${TOOL_INFO[t].label} LOCKED: ${lockSentence(t).toUpperCase()}.`);
       return;
     }
@@ -293,7 +294,7 @@ export class Input {
     if (!w.canPlace(x, y)) { this.hooks.onDenied(w.get(x, y)?.type === 'well' ? "CAN'T BUILD ON A GLITCH" : "CAN'T BUILD ON THE CPU"); return; }
     if (this.tool === 'wormhole') { this.placeWorm(x, y); return; }
     const b = w.place(this.tool!, x, y, this.rot);
-    if (!b) return;
+    if (!b) { if (w.lastDeny) this.hooks.onDenied(w.lastDeny); return; }
     if (HAS_MODE.has(b.type)) b.mode = w.modeOf({ type: b.type, mode: this.placeMode[b.type] ?? 0 });
     this.hooks.onEdit();
     this.hooks.onSound?.('place');
@@ -313,7 +314,7 @@ export class Input {
     }
     if (!w.wormReach(x, y, this.rot).length) { this.hooks.onDenied('NO EMPTY SQUARE 1–4 AHEAD (R TURNS IT)'); return; }
     const b = w.place('wormhole', x, y, this.rot);
-    if (!b) return;
+    if (!b) { if (w.lastDeny) this.hooks.onDenied(w.lastDeny); return; }
     this.wormAt = { x, y, dir: this.rot };
     this.hooks.onEdit();
     this.hooks.onSound?.('place');

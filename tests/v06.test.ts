@@ -34,8 +34,8 @@ function rig(info: Partial<EscInfo> = {}) {
 
 describe('0.6 hotkeys', () => {
   it('number keys 1–0 and letter keys M N B V pick the tools in toolbar order (1.1)', () => {
-    const want: [string, ToolId][] = [['1', 'belt'], ['2', 'adder'], ['3', 'multiplier'], ['4', 'subtractor'], ['5', 'splitter'], ['6', 'factorial'],
-      ['7', 'wormhole'], ['8', 'combine'], ['9', 'repeater'], ['0', 'mirror'], ['m', 'exponent'], ['n', 'negate'], ['b', 'incdec'], ['v', 'root']];
+    const want: [string, ToolId][] = [['1', 'belt'], ['2', 'adder'], ['3', 'multiplier'], ['4', 'subtractor'], ['5', 'splitter'], ['6', 'exponent'],
+      ['7', 'wormhole'], ['8', 'combine'], ['9', 'repeater'], ['0', 'mirror'], ['m', 'factorial'], ['n', 'negate'], ['b', 'incdec'], ['v', 'root']];
     const { input, press } = rig();
     for (const [k, t] of want) { press(k); expect(input.tool, k).toBe(t); press(k); expect(input.tool).toBeNull(); }
     expect(want.map(([, t]) => t)).toEqual(TOOL_ORDER);

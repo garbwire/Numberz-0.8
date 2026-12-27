@@ -222,7 +222,7 @@ describe('corner unlock ladders', () => {
       [['even', 5, 'multiplier'], ['odd', 10, 'root'], [37, 15, 'mirror']],
       [[9, 5, 'splitter'], [27, 10, 'wormhole'], [73, 15, 'incdec']],
       [[16, 5, 'subtractor'], [64, 10, 'repeater'], [-47, 15, 'negate']],
-      [[25, 5, 'factorial'], [81, 10, 'combine'], [97, 15, 'exponent']],
+      [[25, 5, 'exponent'], [81, 10, 'combine'], [97, 15, 'factorial']],
     ]);
   });
 
@@ -274,10 +274,10 @@ describe('corner unlock ladders', () => {
     feedN(w, TR, 27, 10); expect(w.isUnlocked('wormhole')).toBe(true);
     expect(w.isUnlocked('incdec')).toBe(false);
     feedN(w, TR, 73, 15); expect(w.isUnlocked('incdec')).toBe(true);
-    feedN(w, BL, 25, 5); expect(w.isUnlocked('factorial')).toBe(true);
+    feedN(w, BL, 25, 5); expect(w.isUnlocked('exponent')).toBe(true);
     feedN(w, BL, 81, 10); expect(w.isUnlocked('combine')).toBe(true);
-    expect(w.isUnlocked('exponent')).toBe(false);
-    feedN(w, BL, 97, 15); expect(w.isUnlocked('exponent')).toBe(true);
+    expect(w.isUnlocked('factorial')).toBe(false);
+    feedN(w, BL, 97, 15); expect(w.isUnlocked('factorial')).toBe(true);
   });
 
   it('before any corner only the Trace and the Adder are open', () => {

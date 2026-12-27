@@ -82,8 +82,8 @@ describe('tool math', () => {
     expect(Object.is(r('negate', 0, 0), -0)).toBe(false);
   });
   it('toolbar (1.1 order): number-key tools 1–0, then letter tools M N B V; unique keys, none on WASD/R/T/G/H/F/Q/P/K', () => {
-    expect(TOOL_ORDER).toEqual(['belt', 'adder', 'multiplier', 'subtractor', 'splitter', 'factorial', 'wormhole', 'combine', 'repeater', 'mirror',
-      'exponent', 'negate', 'incdec', 'root']);
+    expect(TOOL_ORDER).toEqual(['belt', 'adder', 'multiplier', 'subtractor', 'splitter', 'exponent', 'wormhole', 'combine', 'repeater', 'mirror',
+      'factorial', 'negate', 'incdec', 'root']);
     const keys = TOOL_ORDER.map((t) => TOOL_INFO[t].key.toUpperCase());
     expect(keys.join(' ')).toBe('1 2 3 4 5 6 7 8 9 0 M N B V');
     expect(new Set(keys).size).toBe(TOOL_ORDER.length);

@@ -103,9 +103,9 @@
           "target": 25,
           "count": 5,
           "unlocks": [
-            "factorial"
+            "exponent"
           ],
-          "reward": "Factorial (4 → 24)"
+          "reward": "Exponent (5, 2 → 25)"
         },
         {
           "target": 81,
@@ -119,9 +119,9 @@
           "target": 97,
           "count": 15,
           "unlocks": [
-            "exponent"
+            "factorial"
           ],
-          "reward": "Exponent (5, 2 → 25)"
+          "reward": "Factorial (4 → 24)"
         }
       ]
     }

@@ -9,6 +9,8 @@
  *                 so there the ☰ menu's FULL SCREEN shows the "Add to Home Screen" tip instead.
  */
 import { FLOOR_HALF, MIN_SCALE } from '../game/camera';
+import type { GameMode } from '../game/types';
+import { fmtClock } from '../game/survival';
 
 /** Phones: a touch screen whose short side is under this many CSS px. */
 export const COMPACT_MAX = 600;
@@ -18,16 +20,17 @@ export function isCompact(touch: boolean, vw: number, vh: number): boolean {
 
 /** The bits of World the goal bar reads (kept narrow so tests can pass a plain object). */
 export interface GoalWorld {
-  mode: 'story' | 'sandbox';
+  mode: GameMode;
   stage: number;
   allDone: boolean;
   goals: number[];
   liveNow: boolean[];
   pins: { side: number }[];
   current: number;
+  survival?: { wave: number; points: number; clockSec: number; endless: boolean } | null;
   levelState(i: number): 'live' | 'build' | 'broken' | 'locked';
 }
-export interface GoalBarInfo { label: string; live: number; n: number; states: ('live' | 'build' | 'broken' | 'locked')[]; target: string }
+export interface GoalBarInfo { label: string; live: number; n: number; states: ('live' | 'build' | 'broken' | 'locked')[]; target: string; clock?: string; clockWarn?: boolean; pts?: number }
 
 const SIDES = ['TOP', 'RIGHT', 'BOTTOM', 'LEFT'];
 const num = (v: number) => (v < 0 ? `−${-v}` : String(v));
@@ -36,14 +39,20 @@ export function goalBarInfo(w: GoalWorld, lastStage: number, holdSeconds: number
   const n = w.goals.length;
   const states = w.goals.map((_, i) => w.levelState(i));
   const live = w.liveNow.filter(Boolean).length;
-  const label = w.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${w.stage}/${lastStage}`;
+  const label = w.mode === 'survival' ? `WAVE ${w.survival?.wave ?? w.stage}` : w.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${w.stage}/${lastStage}`;
   let target: string;
   const cur = w.current;
   if (w.allDone) target = w.mode === 'sandbox' ? 'SANDBOX CLEARED' : 'STORY COMPLETE';
   else if (cur === -1) target = `ALL LIVE · HOLD ${holdSeconds}s`;
   else if (states[cur] === 'broken') target = `L${cur + 1} BROKEN · RECONNECT ${num(w.goals[cur])}`;
   else target = `L${cur + 1}: ${num(w.goals[cur])} → ${SIDES[w.pins[cur]?.side ?? 0]} PIN`;
-  return { label, live, n, states, target };
+  const info: GoalBarInfo = { label, live, n, states, target };
+  if (w.mode === 'survival' && w.survival) {
+    info.clock = fmtClock(w.survival.clockSec);
+    info.clockWarn = w.survival.clockSec < 20;
+    info.pts = w.survival.points;
+  }
+  return info;
 }
 
 /**

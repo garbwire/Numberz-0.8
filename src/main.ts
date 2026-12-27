@@ -14,7 +14,8 @@ import { Input, modeName } from './game/input';
 import { Rain } from './game/rain';
 import { arrowSeen, fmt, render, type Highlight, type ViewState } from './game/render';
 import { GameAudio, type Sfx } from './game/audio';
-import type { ToolId } from './game/types';
+import type { GameMode, ToolId } from './game/types';
+import { loadSurvivalBest, recordSurvivalBest, waveSpec } from './game/survival';
 import { loadSettings, saveSettings } from './game/settings';
 import { clearSave, lastMigration, lastMode, loadGame, peekSave, saveGame, setLastMode, takeOldSave } from './game/save';
 import { CORNER_SHORT, DT, HAS_MODE, ONE_IN, TICK_HZ, TOOL_INFO, TOOL_ORDER, TWO_IN, UPGRADES, World, tierLabel } from './game/world';
@@ -51,7 +52,7 @@ function urlSeed(): number | undefined {
 const forcedSeed = urlSeed();
 const hadOldSave = takeOldSave();
 // Load the saved game automatically (the mode played last), or start fresh with a new random seed.
-let world = (forcedSeed === undefined ? loadGame(camera, lastMode()) ?? (lastMode() === 'sandbox' ? loadGame(camera, 'story') : null) : null) ?? new World(forcedSeed);
+let world = (forcedSeed === undefined ? loadGame(camera, lastMode()) ?? (lastMode() !== 'story' ? loadGame(camera, 'story') : null) : null) ?? new World(forcedSeed);
 if (forcedSeed !== undefined) { settings.seenTipL1 = false; settings.seenTipL2 = false; }
 let dirty = false;
 let paused = false;
@@ -86,7 +87,9 @@ const hud = new Hud(document.getElementById('hud')!, {
   edited: () => onEdit(),
   startStory: (fresh) => { if (fresh) resetGame(); else if (world.mode !== 'story') backToStory(); enterGame(); },
   continueSandbox: () => continueSandbox(),
+  startSurvival: (fresh) => startSurvival(fresh),
   hasSave: (mode) => saveLabel(mode),
+  survivalBest: () => loadSurvivalBest(),
   sound: (n) => sfx(n as Sfx),
   toggleGoals: () => toggleGoals(),
   undo: () => input.undo(),
@@ -139,10 +142,14 @@ function applySettings() {
 }
 
 /** "STAGE 2 · L3"-style label for a saved game (title screen), or null. */
-function saveLabel(mode: 'story' | 'sandbox'): string | null {
-  if (mode === world.mode) return world.mode === 'sandbox' ? `${world.hub.size}×${world.hub.size} CPU` : world.allDone ? 'FREE BUILD' : `STAGE ${world.stage} · L${world.reached + 1}`;
+function saveLabel(mode: GameMode): string | null {
+  if (mode === world.mode) {
+    if (world.mode === 'survival') return world.survival?.gameOver ? null : `WAVE ${world.stage}`;
+    return world.mode === 'sandbox' ? `${world.hub.size}×${world.hub.size} CPU` : world.allDone ? 'FREE BUILD' : `STAGE ${world.stage} · L${world.reached + 1}`;
+  }
   const p = peekSave(mode);
   if (!p) return null;
+  if (mode === 'survival') return p.gameOver ? null : `WAVE ${p.wave ?? p.stage}`;
   return mode === 'sandbox' ? `${p.hub}×${p.hub} CPU` : p.allDone ? 'FREE BUILD' : `STAGE ${p.stage} · L${p.reached + 1}`;
 }
 
@@ -257,9 +264,45 @@ function drawTick(d: DrawOut) {
 }
 
 /** Leaving the title screen into the game: tips, and the first-time "WASD / wheel" note. */
+function openPendingDraft(bonusPts = 0, bonusSec = 0) {
+  if (world.mode !== 'survival' || !world.survival?.pendingDraft) return;
+  paused = true;
+  hud.showDraft(world.survival.pendingDraft, bonusPts, bonusSec, (idx) => {
+    const picked = world.pickDraft(idx);
+    paused = false;
+    autosave(true);
+    if (picked) hud.toast(`DRAFTED: ${picked.title}`, 'cyan');
+    sfx('unlock');
+  });
+}
+
 function enterGame() {
   paused = false;
   startupSound();
+  if (world.mode === 'survival' && world.survival) {
+    if (world.survival.gameOver) {
+      paused = true;
+      const { best, isNewBest } = recordSurvivalBest(world.survival.wavesCleared, world.survival.goalsCleared, world.survival.endless || world.survival.wavesCleared >= 6);
+      hud.showSurvivalOver(world, best, isNewBest, () => startSurvival(true), () => hud.showSplash());
+      return;
+    }
+    if (world.survival.wave6Won) {
+      paused = true;
+      const { best, isNewBest } = recordSurvivalBest(world.survival.wavesCleared, world.survival.goalsCleared, true);
+      hud.showSurvivalComplete(world, best, isNewBest, () => startNextSurvivalWave(true), () => hud.showSplash());
+      return;
+    }
+    if (world.survival.pendingDraft) {
+      const spec = waveSpec(world.survival.wave);
+      openPendingDraft(spec.pointBonus, spec.timeBonus);
+      return;
+    }
+    if (world.stageComplete) {
+      paused = true;
+      hud.showSurvivalWaveClear(world, () => startNextSurvivalWave(false));
+      return;
+    }
+  }
   if (world.stageComplete && !world.allDone) { paused = true; hud.showStageComplete(world, () => startNextStage()); return; }
   if (world.tick < 5 && boardIsFresh()) closeUp();
   if (!settings.seenNav) {
@@ -267,6 +310,47 @@ function enterGame() {
     hud.showNavNote(() => { settings.seenNav = true; saveSettings(settings); });
   }
   showFirstTips();
+}
+
+function startSurvival(fresh: boolean) {
+  if (world.mode !== 'survival' || !fresh) autosave(true);
+  if (!fresh) {
+    const loaded = world.mode === 'survival' && !world.survival?.gameOver ? world : loadGame(camera, 'survival');
+    if (loaded && loaded.mode === 'survival' && !loaded.survival?.gameOver) {
+      world = loaded;
+      migrationNotice();
+      lastDelivered = world.totalDelivered;
+      input.tool = null; input.deleteMode = false; input.selected = null;
+      setLastMode('survival');
+      hud.hideTipBox();
+      hud.toast(`SURVIVAL · WAVE ${world.stage} · ${world.survival?.points ?? 0} PTS`, 'cyan');
+      enterGame();
+      return;
+    }
+  }
+  clearSave('survival');
+  const w = new World(newSeed(), 1);
+  w.setupSurvival();
+  world = w;
+  hud.hideTipBox();
+  settings.goalsCollapsed = false; saveSettings(settings);
+  freshView();
+  startDrawout([...world.buildings].filter((b) => b.type === 'well'));
+  autosave(true);
+  startupSound();
+  hud.toast(`SURVIVAL · WAVE 1 · 12 PTS · 2:30 CLOCK`, 'cyan');
+}
+
+function startNextSurvivalWave(enterEndless: boolean) {
+  world.nextSurvivalWave(enterEndless);
+  lastDelivered = world.totalDelivered;
+  closeUp();
+  input.tool = null; input.deleteMode = false; input.selected = null;
+  paused = false;
+  autosave(true);
+  const spec = waveSpec(world.stage);
+  hud.toast(`${world.survival?.endless ? 'ENDLESS · ' : ''}WAVE ${world.stage} · ${spec.hub}×${spec.hub} CPU · ${world.survival?.points ?? 0} PTS REFUNDED`, 'cyan');
+  startDrawout([...world.buildings].filter((b) => b.type === 'well'));
 }
 
 function continueSandbox() {
@@ -421,7 +505,27 @@ function handleEvents() {
       paused = true;
       autosave(true);
       sfx('payoff'); // v0.9: the build-up from the final stream ends in the big payoff
-      hud.showStageComplete(world, () => startNextStage());
+      if (world.mode === 'survival') hud.showSurvivalWaveClear(world, () => startNextSurvivalWave(false));
+      else hud.showStageComplete(world, () => startNextStage());
+    } else if (e.kind === 'draft') {
+      dirty = true;
+      autosave(true);
+      sfx('level');
+      openPendingDraft(e.bonusPts, e.bonusSec);
+    } else if (e.kind === 'survivalComplete') {
+      paused = true;
+      const s = world.survival!;
+      const { best, isNewBest } = recordSurvivalBest(s.wavesCleared, s.goalsCleared, true);
+      autosave(true);
+      sfx('payoff');
+      hud.showSurvivalComplete(world, best, isNewBest, () => startNextSurvivalWave(true), () => hud.showSplash());
+    } else if (e.kind === 'survivalOver') {
+      paused = true;
+      const s = world.survival!;
+      const { best, isNewBest } = recordSurvivalBest(s.wavesCleared, s.goalsCleared, s.endless || s.wavesCleared >= 6);
+      clearSave('survival');
+      sfx('error');
+      hud.showSurvivalOver(world, best, isNewBest, () => startSurvival(true), () => hud.showSplash());
     } else if (e.kind === 'live') {
       // v0.9: the stream that makes every pin live (a stage's final connection) starts the build-up through the hold
       if (!world.stageComplete && !world.allDone && world.levelCount > 0 && world.liveNow.every(Boolean)) sfx('buildup');
@@ -429,7 +533,7 @@ function handleEvents() {
     } else if (e.kind === 'scored') {
       const res = recordBest(bestKey(world, e.level - 1), e.score);
       lastScore = { score: e.score, res };
-      if (settings.goalPopups) hud.showResult(e.score, res, `${world.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${world.stage}`} · L${e.level} = ${fmt(world.goals[e.level - 1])}`);
+      if (settings.goalPopups && world.mode !== 'survival') hud.showResult(e.score, res, `${world.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${world.stage}`} · L${e.level} = ${fmt(world.goals[e.level - 1])}`);
     } else if (e.kind === 'unlock') {
       dirty = true;
       sfx('level');
@@ -609,7 +713,7 @@ function frame(t: number) {
   if (hudAcc > 0.08) {
     hudAcc = 0;
     const [status, cls] = statusLine();
-    const where = world.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${world.stage}/${LAST_STAGE}${world.allDone ? '✓' : ''}`;
+    const where = world.mode === 'survival' ? `WAVE ${world.stage}` : world.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${world.stage}/${LAST_STAGE}${world.allDone ? '✓' : ''}`;
     hud.update(world, {
       tool: input.tool, deleteMode: input.deleteMode, paused, status, statusClass: cls,
       route: routeHud(),
@@ -639,6 +743,7 @@ void CORNER_SHORT;
   stages: STAGES,
   nextStage: () => startNextStage(),
   playSandbox: (cfg: SandboxConfig & { seed?: number }) => playSandbox(cfg),
+  startSurvival: (fresh = true) => startSurvival(fresh),
   setPaused: (p: boolean) => { paused = p; },
   get paused() { return paused; },
   save: () => autosave(true),

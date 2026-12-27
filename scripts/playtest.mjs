@@ -2,7 +2,7 @@
  * Automated play-test + screenshots for Numberz 1.1 (title screen, story stages, corner tool unlocks, tools, sandbox).
  *
  * 1.1 adds: Exponent (M, A^B, T swaps) replacing Square + Cube and Factorial (6, n!) replacing Divide, the new toolbar
- * order (… 5 Splitter 6 Factorial … 0 Mirror · M N B V), the calculator opened by the Konami code (↑↑↓↓←→←→ A B; = only
+ * order (… 5 Splitter 6 Exponent … 0 Mirror · M N B V), the calculator opened by the Konami code (↑↑↓↓←→←→ A B; = only
  * zooms) with its tool buttons, the Help teaser, the 9999 sandbox mode, negative sandbox glitches, the /privacy page with
  * links on the title screen and in Settings, and the top-right button rows exactly as wide as the goals / corners panels.
  *
@@ -238,8 +238,8 @@ const state = () => N(() => {
 const tc = (x, y) => N(([x, y]) => window.__numberz.tileCenter(x, y), [x, y]);
 const shot = async (name, keepMouse = false) => { if (!keepMouse) await page.mouse.move(5, 450); await page.waitForTimeout(300); await page.screenshot({ path: path.join(outDir, name) }); console.log('  screenshot', name); };
 const view = (x, y, scale) => N(([x, y, s]) => { const c = window.__numberz.camera; c.x = x; c.y = y; c.scale = s; }, [x, y, scale]);
-const KEYS = { belt: '1', adder: '2', multiplier: '3', subtractor: '4', splitter: '5', factorial: '6', wormhole: '7', combine: '8', repeater: '9', mirror: '0',
-  exponent: 'm', negate: 'n', incdec: 'b', root: 'v' };
+const KEYS = { belt: '1', adder: '2', multiplier: '3', subtractor: '4', splitter: '5', exponent: '6', wormhole: '7', combine: '8', repeater: '9', mirror: '0',
+  factorial: 'm', negate: 'n', incdec: 'b', root: 'v' };
 async function arm(tool) {
   if ((await N(() => window.__numberz.input.tool)) !== tool) await page.keyboard.press(KEYS[tool]);
   if ((await N(() => window.__numberz.input.tool)) !== tool) throw new Error(`could not arm ${tool} (locked?)`);
@@ -326,8 +326,8 @@ await page.waitForTimeout(1200);
 // ---------------------------------------------------------------- 1.2.3: no password; the title screen opens straight on the menu
 const gate = await N(() => { const el = document.querySelector('.splash'); return { pw: !!el?.querySelector('.pw, .gate'), story: !!el?.querySelector('.story') && el.querySelector('.story').offsetParent !== null, sandbox: !!el?.querySelector('.sandbox') && el.querySelector('.sandbox').offsetParent !== null }; });
 check('1.2.3 title screen: no password asked; STORY and SANDBOX are shown straight away', !gate.pw && gate.story && gate.sandbox, JSON.stringify(gate));
-const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.2.3'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
-check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.2.3", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
+const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.3'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
+check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.3", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
 check('1.0: main menu buttons are all the same width and height', splash.sizes.length >= 3 && splash.sizes.every((b) => b.w === splash.sizes[0].w && b.h === splash.sizes[0].h && b.w >= 300 && b.h >= 60), JSON.stringify(splash.sizes));
 await shot('r11-n02-splash-menu.png');
 // ---------------------------------------------------------------- 1.1.1: looping background video on the title screen
@@ -397,7 +397,7 @@ check('K mutes and unmutes (moved from M in 0.6; saved in settings)', mute1 === 
 await view(0.5, 0.5, 24);
 const lockedAtStart = await toolbarLocks();
 check('14 tools; locked ones say where they unlock (Add: L1, Multiply: TL · EVEN, Wormhole: TR · 27, Repeater: BR · 64, Combine: BL · 81, Negate: BR · −47, 1.1: Factorial BL · 25, Exponent BL · 97)',
-  lockedAtStart.filter((t) => t[0] !== 'DELETE').length === 14 && lockedAtStart.find((t) => t[0] === 'FACTORIAL')?.[2] === 'BL · 25' && lockedAtStart.find((t) => t[0] === 'EXPONENT')?.[2] === 'BL · 97' && lockedAtStart.find((t) => t[0] === 'ADD')?.[2] === 'L1' && lockedAtStart.find((t) => t[0] === 'MULTIPLY')?.[2] === 'TL · EVEN'
+  lockedAtStart.filter((t) => t[0] !== 'DELETE').length === 14 && lockedAtStart.find((t) => t[0] === 'EXPONENT')?.[2] === 'BL · 25' && lockedAtStart.find((t) => t[0] === 'FACTORIAL')?.[2] === 'BL · 97' && lockedAtStart.find((t) => t[0] === 'ADD')?.[2] === 'L1' && lockedAtStart.find((t) => t[0] === 'MULTIPLY')?.[2] === 'TL · EVEN'
   && lockedAtStart.find((t) => t[0] === 'WORMHOLE')?.[2] === 'TR · 27' && lockedAtStart.find((t) => t[0] === 'REPEATER')?.[2] === 'BR · 64'
   && lockedAtStart.find((t) => t[0] === 'COMBINE')?.[2] === 'BL · 81' && lockedAtStart.find((t) => t[0] === 'NEGATE')?.[2] === 'BR · −47',
   lockedAtStart.map((t) => `${t[0]}:${t[2] || 'open'}`).join(' '));
@@ -817,12 +817,12 @@ const allLocks = await toolbarLocks();
 check('all 14 tools open after every corner tier; Repeater, Combine, Mirror, Sum, +1 / −1 on the toolbar', allLocks.every((t) => !t[1]) && ['REPEATER', 'COMBINE', 'MIRROR', 'SUM', '+1 / −1'].every((n) => allLocks.some((t) => t[0] === n)), allLocks.map((t) => t[0]).join(' '));
 const keysOk = [];
 for (const [tool, k] of Object.entries(KEYS)) { await page.keyboard.press(k); keysOk.push((await N(() => window.__numberz.input.tool)) === tool ? k : `${k}✗`); await disarm(); }
-check('1.1 hotkeys: 1 Stream 2 Add 3 Multiply 4 Subtract 5 Splitter 6 Factorial 7 Wormhole 8 Combine 9 Repeater 0 Mirror · M Exponent N Negate B +1/−1 V Sum', keysOk.every((k) => !k.includes('✗')), keysOk.join(' '));
+check('1.1 hotkeys: 1 Stream 2 Add 3 Multiply 4 Subtract 5 Splitter 6 Exponent 7 Wormhole 8 Combine 9 Repeater 0 Mirror · M Factorial N Negate B +1/−1 V Sum', keysOk.every((k) => !k.includes('✗')), keysOk.join(' '));
 for (const k of ['z', 'x', 'c']) await page.keyboard.press(k);
 check('0.9 / 1.1: Z, X and C are not tool keys any more', (await N(() => window.__numberz.input.tool)) === null);
 await disarm();
 const tbOrder = await N(() => [...document.querySelectorAll('.toolbar button.tool')].map((b) => `${b.querySelector('.tk')?.textContent}:${b.querySelector('.tl')?.textContent}`).join(' '));
-check('toolbar shows the same order with its key labels, Delete last', tbOrder === '1:STREAM 2:ADD 3:MULTIPLY 4:SUBTRACT 5:SPLITTER 6:FACTORIAL 7:WORMHOLE 8:COMBINE 9:REPEATER 0:MIRROR M:EXPONENT N:NEGATE B:+1 / −1 V:SUM DEL:DELETE', tbOrder);
+check('toolbar shows the same order with its key labels, Delete last', tbOrder === '1:STREAM 2:ADD 3:MULTIPLY 4:SUBTRACT 5:SPLITTER 6:EXPONENT 7:WORMHOLE 8:COMBINE 9:REPEATER 0:MIRROR M:FACTORIAL N:NEGATE B:+1 / −1 V:SUM DEL:DELETE', tbOrder);
 await page.keyboard.press('Delete');
 const delOn = await N(() => window.__numberz.input.deleteMode);
 await page.keyboard.press('Delete');
@@ -855,7 +855,7 @@ console.log('  screenshot r11-toolbar.png');
   check('1.0: hovering SUM shows the Sum tooltip', /SUM/i.test(tipU) && /99/.test(tipU), tipU);
   await shot('r11-05-toolbar-sum-tooltip.png', true);
   // 1.1: Exponent and Factorial tooltips
-  for (const [label, re, file] of [['EXPONENT', /EXPONENT[\s\S]*\[M\][\s\S]*5, 2 → 25[\s\S]*T swaps/, 'r11-exponent-tooltip.png'], ['FACTORIAL', /FACTORIAL[\s\S]*\[6\][\s\S]*4 → 24[\s\S]*0! = 1/, 'r11-factorial-tooltip.png']]) {
+  for (const [label, re, file] of [['EXPONENT', /EXPONENT[\s\S]*\[6\][\s\S]*5, 2 → 25[\s\S]*T swaps/, 'r11-exponent-tooltip.png'], ['FACTORIAL', /FACTORIAL[\s\S]*\[M\][\s\S]*4 → 24[\s\S]*0! = 1/, 'r11-factorial-tooltip.png']]) {
     const btn = await page.locator('.toolbar .tool', { hasText: label }).first();
     const bx = await btn.boundingBox();
     await page.mouse.move(bx.x + bx.width / 2, bx.y + bx.height / 2);
@@ -959,13 +959,13 @@ await page.waitForTimeout(200);
 await page.click('.btnrow button:has-text("CONTROLS")');
 await page.waitForTimeout(300);
 const ctl = await N(() => { const el = document.querySelector('.panel.controls'); return { open: window.__numberz.hud.overlayName, txt: el?.textContent ?? '', groups: [...(el?.querySelectorAll('.sub') ?? [])].map((e) => e.textContent) }; });
-const needKeys = [/Copy the tool under the cursor/, /Ctrl\s*\+\s*Z/, /Ctrl\s*\+\s*Y/, /Esc/, /Delete\s*\/\s*Backspace/, /KSound/, /GFold/, /TSwitch/, /RRotate/, /Shift\s*\+\s*right click/, /0 Mirror/, /7 Wormhole/, /8 Combine/, /B \+1/, /V Sum/, /M Exponent/, /6 Factorial/, /5 Splitter/, /Wormhole \(7\)/, /Space/, /WASD|W\s*A\s*S\s*D/];
+const needKeys = [/Copy the tool under the cursor/, /Ctrl\s*\+\s*Z/, /Ctrl\s*\+\s*Y/, /Esc/, /Delete\s*\/\s*Backspace/, /KSound/, /GFold/, /TSwitch/, /RRotate/, /Shift\s*\+\s*right click/, /0 Mirror/, /7 Wormhole/, /8 Combine/, /B \+1/, /V Sum/, /M Factorial/, /6 Exponent/, /5 Splitter/, /Wormhole \(7\)/, /Space/, /WASD|W\s*A\s*S\s*D/];
 const missing = needKeys.filter((r) => !r.test(ctl.txt)).map(String);
 check('0.8: ⌨ CONTROLS opens a separate Controls panel grouped TOOLS / BUILDING / CAMERA / OTHER', ctl.open === 'controls' && ctl.groups.join() === 'TOOLS,BUILDING,CAMERA,OTHER', JSON.stringify(ctl.groups));
 check('0.8: the Controls panel lists every hotkey (Q, Ctrl+Z / Ctrl+Y, Esc, Delete / Backspace, K, G, T, R, Shift + right click, tools, camera)', missing.length === 0, missing.join(' '));
 check('0.8: the hidden calculator is not listed', !/calc|= = =|three times/i.test(ctl.txt));
 check('0.9: the Controls panel no longer mentions the Merger, Router or a Z tool key', !/merger|router|Z Root/i.test(ctl.txt));
-check('1.1: the Controls panel lists the tools in toolbar order and has no Divide, Square or Cube', /1 Stream · 2 Add · 3 Multiply · 4 Subtract · 5 Splitter/.test(ctl.txt) && /6 Factorial · 7 Wormhole · 8 Combine · 9 Repeater · 0 Mirror/.test(ctl.txt) && /M Exponent · N Negate · B \+1 \/ −1 · V Sum/.test(ctl.txt) && !/Divide|Square|Cube/.test(ctl.txt) && !/rounding/i.test(ctl.txt), ctl.txt.slice(0, 260));
+check('1.1: the Controls panel lists the tools in toolbar order and has no Divide, Square or Cube', /1 Stream · 2 Add · 3 Multiply · 4 Subtract · 5 Splitter/.test(ctl.txt) && /6 Exponent · 7 Wormhole · 8 Combine · 9 Repeater · 0 Mirror/.test(ctl.txt) && /M Factorial · N Negate · B \+1 \/ −1 · V Sum/.test(ctl.txt) && !/Divide|Square|Cube/.test(ctl.txt) && !/rounding/i.test(ctl.txt), ctl.txt.slice(0, 260));
 await shot('r11-22-controls-menu.png');
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
@@ -1575,8 +1575,8 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
       const fb = parseFloat(el.style.getPropertyValue('--faceb')); const logo = el.querySelector('.logo canvas').getBoundingClientRect(); const sub = el.querySelector('.logosub')?.textContent;
       const menu = el.querySelector('.menu').getBoundingClientRect();
       return { portrait: el.classList.contains('portrait'), bg: cs.backgroundImage.slice(0, 60), fb, logoTop: logo.top, menuB: menu.bottom, menuR: menu.right, menuL: menu.left, sub }; });
-    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.2.3`,
-      ti.portrait && /^linear-gradient/.test(ti.bg) && ti.fb > 40 && ti.fb <= ti.logoTop + 30 && ti.menuB <= vh && ti.menuL >= 0 && ti.menuR <= vw && /BUILD 1\.2\.3/.test(ti.sub ?? ''), JSON.stringify(ti));
+    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.3`,
+      ti.portrait && /^linear-gradient/.test(ti.bg) && ti.fb > 40 && ti.fb <= ti.logoTop + 30 && ti.menuB <= vh && ti.menuL >= 0 && ti.menuR <= vw && /BUILD 1\.3/.test(ti.sub ?? ''), JSON.stringify(ti));
     // fresh save: the welcome tip fits the phone and uses touch wording; every popup fits a 360 px screen
     await startStory(p, T);
     const tip = await T(() => { const el = document.querySelector('.tipbox'); const r = el.getBoundingClientRect(); return { open: getComputedStyle(el).display !== 'none', l: r.left, r: r.right, t: r.top, b: r.bottom, sw: el.scrollWidth, cw: el.clientWidth, txt: el.textContent }; });
@@ -1994,6 +1994,165 @@ for (const reduced of [false, true]) {
   check('1.2.3 old settings with rain ON: speed and density kept, rain still visible', on.d === 0.8 && on.sp === 1 && on.disp === 'block', JSON.stringify(on));
   await ctx.close();
 }
+
+// ---------------------------------------------------------------- 1.3: Survival Mode, Exponent/Factorial swap, Victory screens
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(e.message));
+  await p.goto(new URL('/', url).href);
+  await p.waitForSelector('.splash .menu');
+  const T = (fn, arg) => p.evaluate(fn, arg);
+
+  const menu13 = await T(() => ({
+    survBtn: !!document.querySelector('.splash .survival'),
+    sub: document.querySelector('.splash .logosub')?.textContent ?? '',
+  }));
+  check('1.3 title screen: SURVIVAL button present alongside Story/Sandbox and BUILD 1.3', menu13.survBtn && /BUILD 1.3/.test(menu13.sub), JSON.stringify(menu13));
+
+  await p.click('.splash .survival');
+  await p.waitForTimeout(500);
+  await T(() => window.__numberz.skipDrawout());
+  await p.waitForTimeout(150);
+
+  const init = await T(() => {
+    const w = window.__numberz.world;
+    const s = w.survival;
+    const survbar = document.querySelector('.survbar')?.textContent ?? '';
+    const sideDisp = getComputedStyle(document.querySelector('.card.side')).display;
+    const costs = [...document.querySelectorAll('.toolbar .tool[data-tool]')].map((b) => [b.dataset.tool, b.classList.contains('locked'), b.querySelector('.cost')?.textContent ?? '', b.querySelector('.lock')?.textContent ?? '']);
+    return { mode: w.mode, wave: s?.wave, pts: s?.points, clk: Math.round(s?.clockSec ?? 0), hub: w.hub.size, goals: w.goals.length, cornersShown: w.cornersShown, survbar, sideDisp, costs };
+  });
+  check('1.3 Survival Wave 1: 3×3 CPU (4 goals), 12 pts, ~2:30 clock, HUD strip visible, no corners panel',
+    init.mode === 'survival' && init.wave === 1 && init.pts === 12 && init.clk >= 145 && init.hub === 3 && init.goals === 4 && !init.cornersShown && /12 PTS/.test(init.survbar) && init.sideDisp === 'none',
+    JSON.stringify({ mode: init.mode, wave: init.wave, pts: init.pts, clk: init.clk, survbar: init.survbar, sideDisp: init.sideDisp }));
+
+  const addBadge = init.costs.find((c) => c[0] === 'adder');
+  const mirBadge = init.costs.find((c) => c[0] === 'mirror');
+  check('1.3 Survival toolbar: unlocked tools show point cost (1P), locked 3+ pt tools show DRAFT',
+    addBadge && !addBadge[1] && addBadge[2] === '1P' && mirBadge && mirBadge[1] && mirBadge[3] === 'DRAFT',
+    JSON.stringify({ addBadge, mirBadge }));
+
+  // Placement spends points, unaffordable blocks with NEED X PTS, deleting refunds points
+  const econ = await T(() => {
+    const w = window.__numberz.world;
+    w.survival.points = 2;
+    const b1 = w.place('multiplier', 22, 22, 1);
+    const afterPlace = w.survival.points;
+    const b2 = w.place('multiplier', 23, 22, 1);
+    const deny = w.lastDeny;
+    w.removeAt(22, 22);
+    const afterDel = w.survival.points;
+    return { placed: !!b1, afterPlace, blocked: !b2, deny, afterDel };
+  });
+  check('1.3 Survival economy: placing deducts cost, unaffordable returns NEED 2 PTS, deleting refunds exact points',
+    econ.placed && econ.afterPlace === 0 && econ.blocked && econ.deny === 'NEED 2 PTS' && econ.afterDel === 2,
+    JSON.stringify(econ));
+
+  // Draft modal: trigger a draft, verify 3 cards open and clock pauses, pick card 0 and verify next goal unlocks
+  await T(() => {
+    const w = window.__numberz.world;
+    w.survival.points = 12;
+    w.scored[0] = true;
+    w.liveNow[0] = true;
+    const choices = [
+      { id: 'points:5', kind: 'points', rarity: 'rare', amount: 5, title: '+5 POINTS', desc: 'Add 5 pts.' },
+      { id: 'free:adder:2', kind: 'free', rarity: 'rare', tool: 'adder', amount: 2, title: '+2 FREE ADD', desc: 'Free adds.' },
+      { id: 'unlock:mirror', kind: 'unlock', rarity: 'epic', tool: 'mirror', cost: 5, title: 'UNLOCK MIRROR', desc: 'Unlock Mirror.' },
+    ];
+    w.survival.pendingDraft = choices;
+    w.events.push({ kind: 'draft', choices, bonusPts: 4, bonusSec: 60 });
+  });
+  await p.waitForSelector('.panel.draft .dcard');
+  const draftUI = await T(() => ({
+    cards: document.querySelectorAll('.panel.draft .dcard').length,
+    paused: window.__numberz.paused,
+  }));
+  check('1.3 Survival draft: 3-card modal opens and pauses simulation', draftUI.cards === 3 && draftUI.paused, JSON.stringify(draftUI));
+  await p.click('.panel.draft .dcard[data-i="2"]'); // pick UNLOCK MIRROR
+  await p.waitForTimeout(200);
+  const afterDraft = await T(() => ({
+    open: !!document.querySelector('.panel.draft'),
+    paused: window.__numberz.paused,
+    mirrorUnlocked: window.__numberz.world.isUnlocked('mirror'),
+    reached: window.__numberz.world.reached,
+  }));
+  check('1.3 Survival draft pick: closes modal, resumes play, unlocks drafted tool, opens next goal',
+    !afterDraft.open && !afterDraft.paused && afterDraft.mirrorUnlocked && afterDraft.reached === 1,
+    JSON.stringify(afterDraft));
+
+  // Settings shows SURVIVAL mode and NEW SURVIVAL button
+  await T(() => window.__numberz.hud.openSettings());
+  await p.waitForSelector('.panel.settings');
+  const setSurv = await T(() => ({
+    txt: document.querySelector('.panel.settings')?.textContent ?? '',
+    reset: document.querySelector('.panel.settings .reset')?.textContent ?? '',
+  }));
+  check('1.3 Settings in Survival: shows MODE · SURVIVAL and NEW SURVIVAL button',
+    /MODE · SURVIVAL · WAVE 1/.test(setSurv.txt) && setSurv.reset === 'NEW SURVIVAL',
+    JSON.stringify(setSurv));
+  await T(() => window.__numberz.hud.closeOverlay());
+
+  // Separate Survival save persists across reload (title screen shows CONTINUE · WAVE 1 + NEW SURVIVAL)
+  await T(() => window.__numberz.save());
+  await p.reload();
+  await p.waitForSelector('.splash .menu');
+  const savedSplash = await T(() => ({
+    surv: document.querySelector('.splash .survival')?.textContent ?? '',
+    newSurv: !!document.querySelector('.splash .newsurvival'),
+  }));
+  check('1.3 Survival save: title screen shows CONTINUE · WAVE 1 and NEW SURVIVAL',
+    /CONTINUE · WAVE 1/.test(savedSplash.surv) && savedSplash.newSurv,
+    JSON.stringify(savedSplash));
+
+  // Wave 6 SURVIVAL COMPLETE screen
+  await p.click('.splash .survival');
+  await p.waitForTimeout(300);
+  await T(() => {
+    const w = window.__numberz.world;
+    w.survival.wave = 6;
+    w.survival.wavesCleared = 6;
+    w.survival.goalsCleared = 84;
+    w.survival.wave6Won = true;
+    w.events.push({ kind: 'survivalComplete' });
+  });
+  await p.waitForSelector('.panel.survend');
+  const winUI = await T(() => ({
+    title: document.querySelector('.panel.survend .ptitle')?.textContent ?? '',
+    go: document.querySelector('.panel.survend .go')?.textContent ?? '',
+    menu: document.querySelector('.panel.survend .menu')?.textContent ?? '',
+  }));
+  check('1.3 Wave 6 victory: SURVIVAL COMPLETE screen with PLAY ENDLESS MODE and MAIN MENU',
+    winUI.title === 'SURVIVAL COMPLETE' && /ENDLESS/.test(winUI.go) && winUI.menu === 'MAIN MENU',
+    JSON.stringify(winUI));
+  await p.click('.panel.survend .go');
+  await p.waitForTimeout(300);
+  await T(() => window.__numberz.skipDrawout());
+  const endless = await T(() => ({ wave: window.__numberz.world.stage, endless: window.__numberz.world.survival?.endless, hub: window.__numberz.world.hub.size }));
+  check('1.3 Endless Mode: clicking PLAY ENDLESS MODE advances to Wave 7 (8×8 CPU)',
+    endless.wave === 7 && endless.endless === true && endless.hub === 8,
+    JSON.stringify(endless));
+
+  // Story Complete victory screen: no "ALL N LEVELS LIVE FOR 5 SECONDS", has PLAY SURVIVAL button
+  await T(() => {
+    const w = window.__numberz.world;
+    w.setupStage(3);
+    window.__numberz.hud.showStageComplete(w, () => {});
+  });
+  await p.waitForSelector('.panel.level');
+  const storyWin = await T(() => ({
+    txt: document.querySelector('.panel.level')?.textContent ?? '',
+    survBtn: document.querySelector('.panel.level .surv')?.textContent ?? '',
+  }));
+  check('1.3 Story Complete screen: omits ALL N LEVELS LIVE FOR 5 SECONDS and includes PLAY SURVIVAL button',
+    !/LEVELS LIVE FOR/.test(storyWin.txt) && /Survival Mode/.test(storyWin.txt) && /PLAY SURVIVAL/.test(storyWin.survBtn),
+    JSON.stringify({ hasLiveFor: /LEVELS LIVE FOR/.test(storyWin.txt), survBtn: storyWin.survBtn }));
+
+  check('1.3 Survival & victory screens: no page errors', errs.length === 0, errs.slice(0, 2).join(' | '));
+  await ctx.close();
+}
+
 // ---------------------------------------------------------------- stress: hundreds of tokens (negatives too)
 await N(() => {
   const w = window.__numberz.world;

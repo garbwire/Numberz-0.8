@@ -10,7 +10,8 @@ import { evaluate } from '../game/calc';
 import { drawComponent, type ViewState } from '../game/render';
 import type { Settings } from '../game/settings';
 import { drawTokenShape } from '../game/sprites';
-import type { ToolId } from '../game/types';
+import type { GameMode, ToolId } from '../game/types';
+import { fmtClock, SURVIVAL_BASE_COST, waveSpec, type DraftChoice, type SurvivalBest } from '../game/survival';
 import { ALL_UNLOCKS, FLOW_WINDOW, STAGE_HOLD, TICK_HZ, TOOL_INFO, TOOL_ORDER, UPGRADES, World, tierLabel } from '../game/world';
 import { DEFAULT_SANDBOX, LAST_STAGE, SANDBOX_PRESETS, SANDBOX_PRESET_LIST, STAGES, capFor, samePreset, type SandboxConfig } from '../game/board';
 import { STATE_COLOR, fmt } from '../game/render';
@@ -36,14 +37,16 @@ export interface HudActions {
   nextStage(): void;
   seed(): number;
   settingsChanged(): void;
-  mode(): 'story' | 'sandbox';
+  mode(): GameMode;
   playSandbox(cfg: SandboxConfig): void;
   backToStory(): void;
   edited(): void;
-  /** Title screen: continue the story (or start a new one), continue the last sandbox. */
+  /** Title screen: continue the story (or start a new one), continue the last sandbox, start/continue survival. */
   startStory(fresh: boolean): void;
   continueSandbox(): void;
-  hasSave(mode: 'story' | 'sandbox'): string | null; // a short label like "STAGE 2 · L3", or null when there's no save
+  startSurvival(fresh: boolean): void;
+  hasSave(mode: GameMode): string | null; // a short label like "STAGE 2 · L3", or null when there's no save
+  survivalBest(): SurvivalBest;
   sound?(name: string): void;
   /** G / the ▾ button: fold or unfold the goals panel (saved in settings). */
   toggleGoals?(): void;
@@ -154,7 +157,7 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.2.3'));
+    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.3'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
@@ -220,6 +223,7 @@ export class Hud {
       b.appendChild(toolIcon(t));
       b.appendChild(h('span', 'tl', info.label));
       b.appendChild(h('span', 'tk', info.key));
+      b.appendChild(h('span', 'cost', ''));
       b.appendChild(h('span', 'lock', ''));
       b.addEventListener('click', () => { this.actions.selectTool(t); b.blur(); this.touchTip(t); });
       b.addEventListener('mouseenter', () => { if (!this.touchMode) this.showTip(t); });
@@ -454,10 +458,20 @@ export class Hud {
       else if (t === 'belt') txt = '<b>STREAM</b> Moves numbers. Tap a start, tap an end, then ✓. Start on a glitch to pull.';
       else txt += ' <span class="dim">Tap a square to place.</span>';
     }
-    if (t !== 'delete' && this.world && !this.world.isUnlocked(t)) {
-      txt += this.world.sandbox?.disabled.includes(t)
-        ? '<br><span class="warn">OFF in this sandbox.</span>'
-        : `<br><span class="warn">LOCKED: ${lockSentence(t)}</span>`;
+    if (t !== 'delete' && this.world) {
+      if (!this.world.isUnlocked(t)) {
+        txt += this.world.sandbox?.disabled.includes(t)
+          ? '<br><span class="warn">OFF in this sandbox.</span>'
+          : this.world.mode === 'survival'
+          ? `<br><span class="warn">LOCKED · Unlock in Survival draft (${SURVIVAL_BASE_COST[t]} pts)</span>`
+          : `<br><span class="warn">LOCKED: ${lockSentence(t)}</span>`;
+      } else if (this.world.mode === 'survival' && t !== 'belt') {
+        const cost = this.world.toolCost(t);
+        const free = this.world.freeCount(t);
+        txt += free > 0
+          ? `<br><span class="ok">SURVIVAL: ${free} FREE USE${free > 1 ? 'S' : ''} (then ${cost} pt${cost === 1 ? '' : 's'})</span>`
+          : `<br><span class="${this.world.canAfford(t) ? 'dim' : 'warn'}">SURVIVAL COST: ${cost} PT${cost === 1 ? '' : 'S'}</span>`;
+      }
     }
     this.toolTip.innerHTML = txt;
     this.toolTip.style.display = 'block';
@@ -566,11 +580,12 @@ export class Hud {
       if (this.mPause.textContent !== pl) this.mPause.textContent = pl;
       this.mMenuBtn.classList.toggle('paused', s.paused);
       const g = goalBarInfo(w, LAST_STAGE, STAGE_HOLD);
-      const bk = `${this.goalBarOpen}:${g.label}:${g.live}/${g.n}:${g.states.join()}:${g.target}`;
+      const bk = `${this.goalBarOpen}:${g.label}:${g.clock ?? ''}:${g.pts ?? ''}:${g.live}/${g.n}:${g.states.join()}:${g.target}`;
       if (bk !== this.lastBarKey) {
         this.lastBarKey = bk;
         const dots = g.states.map((st) => `<i class="gdot" style="background:${STATE_COLOR[st]}"></i>`).join('');
-        this.mGoal.innerHTML = `<span class="gl">${g.label}</span><span class="gc">${g.live}/${g.n}</span><span class="gdots">${dots}</span><span class="gt">${g.target}</span><span class="gchev">${this.goalBarOpen ? '▴' : '▾'}</span>`;
+        const survSpan = g.clock !== undefined ? `<span class="sclk${g.clockWarn ? ' warn' : ''}">${g.clock}</span><span class="spts">${g.pts}P</span>` : '';
+        this.mGoal.innerHTML = `<span class="gl">${g.label}</span>${survSpan}<span class="gc">${g.live}/${g.n}</span><span class="gdots">${dots}</span><span class="gt">${g.target}</span><span class="gchev">${this.goalBarOpen ? '▴' : '▾'}</span>`;
       }
     }
     const can = this.actions.canUndo?.() ?? false;
@@ -582,7 +597,8 @@ export class Hud {
 
     // goal card: the stage checklist (G or the ▾ button folds the whole goals panel to a thin bar)
     const folded = this.compact ? false : this.settings.goalsCollapsed; // phones: the goal bar folds instead
-    const gk = `${this.compact}:${folded}:${w.mode}:${w.cornersOn}:${w.stage}:${w.reached}:${w.liveNow.join()}:${w.allDone}:${w.stageComplete}:${Math.floor(w.holdTicks / 15)}`;
+    const sClk = w.mode === 'survival' && w.survival ? `${Math.ceil(w.survival.clockSec)}:${w.survival.points}:${w.survival.endless}` : '';
+    const gk = `${this.compact}:${folded}:${w.mode}:${sClk}:${w.cornersOn}:${w.stage}:${w.reached}:${w.liveNow.join()}:${w.allDone}:${w.stageComplete}:${Math.floor(w.holdTicks / 15)}`;
     const goalsDirty = gk !== this.lastGoalKey;
     if (goalsDirty) {
       this.lastGoalKey = gk;
@@ -591,14 +607,20 @@ export class Hud {
       const live = w.liveNow.filter(Boolean).length;
       const fold = `<button class="fold" title="${folded ? 'Show goals (G)' : 'Fold goals (G)'}" aria-label="Fold goals">${folded ? '▸' : '▾'}</button>`;
       const head = h('div', 'cardhead', folded
-        ? `<span>${fold}${w.allDone ? 'DONE' : w.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${w.stage}/${LAST_STAGE}`}</span><span class="dim">${live}/${n}</span>`
+        ? `<span>${fold}${w.allDone ? 'DONE' : w.mode === 'survival' ? `WAVE ${w.stage}` : w.mode === 'sandbox' ? 'SANDBOX' : `STAGE ${w.stage}/${LAST_STAGE}`}</span><span class="dim">${live}/${n}</span>`
         : w.allDone
         ? `<span>${fold}STORY COMPLETE</span><span class="dim">FREE BUILD</span>`
+        : w.mode === 'survival' ? `<span>${fold}${w.survival?.endless ? 'ENDLESS · ' : 'SURVIVAL · '}WAVE ${w.stage}</span><span class="dim">${live}/${n} LIVE</span>`
         : w.mode === 'sandbox' ? `<span>${fold}SANDBOX · ${w.hub.size}×${w.hub.size} CPU</span><span class="dim">${live}/${n} LIVE</span>`
         : `<span>${fold}STAGE ${w.stage}/${LAST_STAGE} · ${STAGES[w.stage - 1].name}</span><span class="dim">${live}/${n} LIVE</span>`);
       head.style.cursor = 'pointer';
       head.addEventListener('click', () => (this.compact ? this.toggleGoalBar() : this.actions.toggleGoals?.()));
       this.goalCard.appendChild(head);
+      if (w.mode === 'survival' && w.survival) {
+        const warn = w.survival.clockSec < 20;
+        const sbar = h('div', 'survbar', `<span class="sclk${warn ? ' warn' : ''}">⏱ ${fmtClock(w.survival.clockSec)}</span><span class="spts">⚡ ${w.survival.points} PTS</span>`);
+        this.goalCard.appendChild(sbar);
+      }
       this.goalCard.classList.toggle('folded', folded);
       if (folded) {
         // folded: just a thin bar with one dot per level (live / build / locked)
@@ -634,6 +656,7 @@ export class Hud {
       else if (w.levelState(cur) === 'broken') hint = `L${cur + 1} broke. Reconnect it to continue.`;
       else if (w.hints[cur]) hint = w.hints[cur];
       else if (w.mode === 'sandbox') hint = cur === 0 ? `Make ${fmt(w.goals[0])} with any tools and send it to pin L1.` : `Keep earlier streams live while you build L${cur + 1}.`;
+      else if (w.mode === 'survival') hint = `Clear L${cur + 1} for +${waveSpec(w.stage).pointBonus} pts, +${waveSpec(w.stage).timeBonus}s, and a 3-card draft. Deleting refunds points.`;
       if (hint) this.goalCard.appendChild(h('div', 'goaltxt', `<div class="hint">${hint}</div>`));
       if (cur === -1 && !w.allDone) {
         const bar = h('div', 'bar');
@@ -679,7 +702,8 @@ export class Hud {
       this.sideCard.appendChild(h('div', 'goaltxt', `<div class="hint">${w.cornersOn ? 'Feed a corner its tool-made number to unlock tools.' : 'Finish L1 to wake the corners.'}</div>`));
     }
     // toolbar state
-    const tk = `${[...w.unlocks].join()}:${s.tool}:${s.deleteMode}`;
+    const survKey = w.mode === 'survival' && w.survival ? `${w.survival.points}:${JSON.stringify(w.survival.discounts)}:${JSON.stringify(w.survival.freeUses)}` : '';
+    const tk = `${w.mode}:${[...w.unlocks].join()}:${s.tool}:${s.deleteMode}:${w.sandbox?.disabled.join() ?? ''}:${survKey}`;
     if (tk !== this.lastToolKey) {
       this.lastToolKey = tk;
       for (const [t, b] of this.toolBtns) {
@@ -687,7 +711,20 @@ export class Hud {
         const unlocked = w.isUnlocked(t);
         b.classList.toggle('locked', !unlocked);
         b.classList.toggle('on', s.tool === t);
-        (b.querySelector('.lock') as HTMLElement).textContent = unlocked ? '' : w.sandbox?.disabled.includes(t) ? 'OFF' : lockText(t);
+        const lockEl = b.querySelector('.lock') as HTMLElement;
+        const costEl = b.querySelector('.cost') as HTMLElement;
+        lockEl.textContent = unlocked ? '' : w.sandbox?.disabled.includes(t) ? 'OFF' : w.mode === 'survival' ? 'DRAFT' : lockText(t);
+        if (w.mode === 'survival' && unlocked && t !== 'belt') {
+          const free = w.freeCount(t);
+          const cost = w.toolCost(t);
+          costEl.textContent = free > 0 ? (free > 1 ? `FREE×${free}` : 'FREE') : `${cost}P`;
+          costEl.classList.toggle('free', free > 0);
+          b.classList.toggle('cant-afford', !w.canAfford(t));
+        } else {
+          costEl.textContent = '';
+          costEl.classList.remove('free');
+          b.classList.remove('cant-afford');
+        }
       }
     }
   }
@@ -803,8 +840,11 @@ export class Hud {
   get overlayName(): string { return this.overlayKind; }
   get anyOverlay(): boolean { return !!this.overlay; }
   /** For Esc (see escAction in input.ts). */
+  private get mandatoryOverlay(): boolean {
+    return this.overlayKind === 'level' || this.overlayKind === 'draft' || this.overlayKind === 'survwin' || this.overlayKind === 'survover';
+  }
   escInfo() {
-    return { splash: !!this.splashEl, level: this.overlayKind === 'level', modal: this.modalOpen && !this.splashEl && this.overlayKind !== 'level',
+    return { splash: !!this.splashEl, level: this.mandatoryOverlay, modal: this.modalOpen && !this.splashEl && !this.mandatoryOverlay,
       panel: this.overlayKind === 'settings' || this.tipOpen };
   }
   /** Esc: close Settings, else the tip (as if GOT IT was pressed). */
@@ -865,7 +905,7 @@ export class Hud {
 
   closeOverlay(): boolean {
     if (!this.overlay) return false;
-    if (this.overlayKind === 'level') return false; // must press Continue
+    if (this.mandatoryOverlay) return false; // must pick a button
     if (this.calcKeys) { window.removeEventListener('keydown', this.calcKeys, true); this.calcKeys = null; }
     this.overlay.remove();
     this.overlay = null;
@@ -947,8 +987,8 @@ export class Hud {
         </table></div>` : ''}
         <div><div class="sub">TOOLS</div><table class="keys">
           ${row(kb('1', '2', '3', '4', '5'), '1 Stream · 2 Add · 3 Multiply · 4 Subtract · 5 Splitter')}
-          ${row(kb('6', '7', '8', '9', '0'), '6 Factorial · 7 Wormhole · 8 Combine · 9 Repeater · 0 Mirror')}
-          ${row(kb('M', 'N', 'B', 'V'), 'M Exponent · N Negate · B +1 / −1 · V Sum')}
+          ${row(kb('6', '7', '8', '9', '0'), '6 Exponent · 7 Wormhole · 8 Combine · 9 Repeater · 0 Mirror')}
+          ${row(kb('M', 'N', 'B', 'V'), 'M Factorial · N Negate · B +1 / −1 · V Sum')}
           ${row(kb('Q'), 'Copy the tool under the cursor (same facing and T setting)')}
           ${row(kb('T'), 'Switch the A / B order (Subtract, Combine, Exponent) or +1 / −1')}
           ${row(kb('R'), 'Rotate (tool in hand, or the one under the cursor)')}
@@ -1045,9 +1085,9 @@ export class Hud {
       <div class="sep"></div>
       <div class="setrow"><span>CONTROLS</span><button class="btn ctl">⌨ SHOW ALL KEYS</button></div>
       <div class="setrow"><span>BOARD SEED</span><code class="seed">${this.actions.seed()}</code></div>
-      <div class="setrow"><span>SAVE</span><button class="btn danger reset">${this.actions.mode() === 'sandbox' ? 'NEW SANDBOX' : 'NEW STORY'}</button></div>
-      <div class="setrow"><span>MODE · ${this.actions.mode() === 'sandbox' ? 'SANDBOX' : 'STORY'}</span><button class="btn mode">MAIN MENU</button></div>
-      <p class="small">Progress saves automatically in this browser. Story and sandbox save separately.</p>
+      <div class="setrow"><span>SAVE</span><button class="btn danger reset">${this.actions.mode() === 'sandbox' ? 'NEW SANDBOX' : this.actions.mode() === 'survival' ? 'NEW SURVIVAL' : 'NEW STORY'}</button></div>
+      <div class="setrow"><span>MODE · ${this.actions.mode() === 'sandbox' ? 'SANDBOX' : this.actions.mode() === 'survival' ? `SURVIVAL · WAVE ${this.world?.stage ?? 1}` : 'STORY'}</span><button class="btn mode">MAIN MENU</button></div>
+      <p class="small">Progress saves automatically in this browser. Story, Sandbox, and Survival save separately.</p>
       <div class="setrow"><span>PRIVACY</span><a class="btn privlink" href="/privacy" target="_blank" rel="noopener">READ ▸</a></div>`;
     const refresh = () => {
       p.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
@@ -1074,6 +1114,8 @@ export class Hud {
     }));
     p.querySelector('.reset')!.addEventListener('click', () => this.actions.mode() === 'sandbox'
       ? this.showSandbox()
+      : this.actions.mode() === 'survival'
+      ? this.confirm('NEW SURVIVAL?', 'End your current Survival run and start fresh at Wave 1?', 'NEW SURVIVAL', () => this.actions.startSurvival(true))
       : this.confirm('NEW STORY?', 'Erase your story progress and restart at Stage 1', 'NEW STORY', () => this.actions.resetSave()));
     p.querySelector('.mode')!.addEventListener('click', () => { this.closeOverlay(); this.showSplash(); });
     p.querySelector('.ctl')!.addEventListener('click', () => { this.closeOverlay(); this.toggleControls(); });
@@ -1095,7 +1137,7 @@ export class Hud {
     const p = h('div', 'panel level');
     const st = w.stage;
     const sandbox = w.mode === 'sandbox';
-    let html = `<div class="ptitle big">${sandbox ? 'SANDBOX CLEARED' : `STAGE ${st} COMPLETE`}</div><div class="okline">ALL ${w.levelCount} LEVELS LIVE FOR ${STAGE_HOLD} SECONDS.</div>`;
+    let html = `<div class="ptitle big">${sandbox ? 'SANDBOX CLEARED' : `STAGE ${st} COMPLETE`}</div>`;
     const last = sandbox || st >= LAST_STAGE;
     if (!last) {
       const nx = STAGES[st];
@@ -1104,15 +1146,96 @@ export class Hud {
         <li>Glitches feed <b>${st + 1} sides</b>.</li>
         <li>New board and glitches. Your build is cleared; unlocked tools stay.</li></ul>`;
     } else if (!sandbox) {
-      html += `<div class="sub">STORY COMPLETE</div><p>You finished all ${LAST_STAGE} stages! Keep building here, or try <b>Sandbox</b>: pick the CPU size, glitches and tools.</p>`;
+      html += `<div class="sub">STORY COMPLETE</div><p>You finished all ${LAST_STAGE} stages! Keep building here, try <b>Sandbox</b> to design your own board, or test your skills in <b>Survival Mode</b> with point budgets and roguelike tool drafts.</p>`;
     } else {
       html += `<p>Keep building, or start a new sandbox from Settings → MAIN MENU.</p>`;
     }
-    html += `<div class="pfoot">${last && !sandbox ? '<button class="btn sbx">PLAY SANDBOX ▸</button>' : ''}<button class="btn go">${!last ? `START STAGE ${st + 1} ▸` : 'FREE BUILD ▸'}</button></div>`;
+    html += `<div class="pfoot">${last && !sandbox ? '<button class="btn surv">PLAY SURVIVAL ▸</button><button class="btn sbx">PLAY SANDBOX ▸</button>' : ''}<button class="btn go">${!last ? `START STAGE ${st + 1} ▸` : 'FREE BUILD ▸'}</button></div>`;
     p.innerHTML = html;
     p.querySelector('.go')!.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onContinue(); });
     p.querySelector('.sbx')?.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onContinue(); this.showSandbox(); });
+    p.querySelector('.surv')?.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onContinue(); this.actions.startSurvival(false); });
     this.open('level', p);
+  }
+
+  /** v1.3: Roguelike 3-choice draft screen after each Survival goal goes live. */
+  showDraft(choices: DraftChoice[], bonusPts: number, bonusSec: number, onPick: (idx: number) => void) {
+    const p = h('div', 'panel draft');
+    const cards = choices.map((c, idx) => `
+      <button class="dcard r-${c.rarity}" data-i="${idx}">
+        <span class="drar">${c.rarity.toUpperCase()}</span>
+        <span class="dtitle">${c.title}</span>
+        <span class="ddesc">${c.desc}</span>
+      </button>`).join('');
+    p.innerHTML = `
+      <div class="ptitle big">GOAL LIVE · PICK 1 OF 3</div>
+      <div class="okline">+${bonusPts} PTS · +${bonusSec}s ADDED TO CLOCK</div>
+      <div class="dcards">${cards}</div>`;
+    p.querySelectorAll<HTMLButtonElement>('.dcard').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.i);
+        this.overlay?.remove(); this.overlay = null; this.overlayKind = '';
+        onPick(idx);
+      });
+    });
+    this.open('draft', p);
+  }
+
+  /** v1.3: Wave N cleared (Waves 1–5 and Endless 7+). */
+  showSurvivalWaveClear(w: World, onNext: () => void) {
+    const p = h('div', 'panel level');
+    const nx = waveSpec(w.stage + 1);
+    const rules = [
+      `<b>${nx.hub}×${nx.hub} CPU</b> (${nx.goals} goals)`,
+      `Numbers up to <b>${nx.cap}</b> · ${nx.negatives ? '<b>Negatives ON</b>' : 'Positives only'}`,
+      `<b>+${nx.pointBonus} pts</b> and <b>+${nx.timeBonus}s</b> per goal`,
+      `All spent points and free uses are <b>refunded</b> into your pool.`,
+    ];
+    p.innerHTML = `
+      <div class="ptitle big">WAVE ${w.stage} CLEARED</div>
+      <div class="sub">NEXT · ${w.survival?.endless ? 'ENDLESS ' : ''}WAVE ${nx.wave}</div>
+      <ul class="unlocks">${rules.map((r) => `<li>${r}</li>`).join('')}</ul>
+      <div class="pfoot"><button class="btn go">START WAVE ${nx.wave} ▸</button></div>`;
+    p.querySelector('.go')!.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onNext(); });
+    this.open('level', p);
+  }
+
+  /** v1.3: Wave 6 beaten — Main Survival Mode victory screen (Endless Mode or Main Menu). */
+  showSurvivalComplete(w: World, best: SurvivalBest, isNewBest: boolean, onEndless: () => void, onMenu: () => void) {
+    const s = w.survival!;
+    const p = h('div', 'panel level survend');
+    p.innerHTML = `
+      <div class="ptitle big">SURVIVAL COMPLETE</div>
+      <div class="okline">YOU BEAT MAIN SURVIVAL MODE (ALL 6 WAVES)!${isNewBest ? ' · NEW BEST!' : ''}</div>
+      <div class="sstats">
+        <div><span>WAVES CLEARED</span><b>${s.wavesCleared}</b></div>
+        <div><span>GOALS CLEARED</span><b>${s.goalsCleared}</b></div>
+        <div><span>TIME LEFT</span><b>${fmtClock(s.clockSec)}</b></div>
+        <div><span>PERSONAL BEST</span><b>W${best.bestWave} · ${best.bestGoals} GOALS</b></div>
+      </div>
+      <p>Keep pushing your toolkit in <b>Endless Mode</b> (Wave 7+, 8×8 CPU with shrinking time bonuses), or return to the Main Menu.</p>
+      <div class="pfoot"><button class="btn menu">MAIN MENU</button><button class="btn go">PLAY ENDLESS MODE ▸</button></div>`;
+    p.querySelector('.go')!.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onEndless(); });
+    p.querySelector('.menu')!.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onMenu(); });
+    this.open('survwin', p);
+  }
+
+  /** v1.3: Clock hit 0 — Survival Over screen. */
+  showSurvivalOver(w: World, best: SurvivalBest, isNewBest: boolean, onAgain: () => void, onMenu: () => void) {
+    const s = w.survival!;
+    const p = h('div', 'panel level survend');
+    p.innerHTML = `
+      <div class="ptitle big">SURVIVAL OVER</div>
+      <div class="okline warn">TIME EXPIRED ON WAVE ${s.wave}${isNewBest ? ' · NEW BEST!' : ''}</div>
+      <div class="sstats">
+        <div><span>WAVES CLEARED</span><b>${s.wavesCleared}</b></div>
+        <div><span>GOALS CLEARED</span><b>${s.goalsCleared}</b></div>
+        <div><span>PERSONAL BEST</span><b>W${best.bestWave} · ${best.bestGoals} GOALS</b></div>
+      </div>
+      <div class="pfoot"><button class="btn menu">MAIN MENU</button><button class="btn go">PLAY AGAIN ▸</button></div>`;
+    p.querySelector('.go')!.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onAgain(); });
+    p.querySelector('.menu')!.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onMenu(); });
+    this.open('survover', p);
   }
 
   /** Sandbox setup: CPU size, wells, tools (all or earn at corners), tool handicaps, negative goals. */
@@ -1215,16 +1338,21 @@ export class Hud {
     const el = h('div', 'splash');
     const story = this.actions.hasSave('story');
     const sandbox = this.actions.hasSave('sandbox');
+    const survival = this.actions.hasSave('survival');
+    const best = this.actions.survivalBest();
+    const survSub = survival ? `CONTINUE · ${survival}` : best.bestGoals > 0 ? `BEST: W${best.bestWave} · ${best.bestGoals} GOALS` : 'POINT BUDGET · DRAFT';
     const small = (t: string) => `<small>${t || '&nbsp;'}</small>`;
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">Math Matrix // BUILD 1.2.3</div>
+        <div class="logosub">Math Matrix // BUILD 1.3</div>
         <div class="menu">
           <button class="btn story">STORY${small(story ? `CONTINUE · ${story}` : 'NEW · 3 STAGES')}</button>
           ${story ? `<button class="btn newstory">NEW STORY${small('&nbsp;')}</button>` : ''}
           <button class="btn sandbox">SANDBOX${small(sandbox ? `CONTINUE · ${sandbox}` : 'YOUR BOARD · YOUR RULES')}</button>
           ${sandbox ? `<button class="btn newsandbox">NEW SANDBOX${small('&nbsp;')}</button>` : ''}
+          <button class="btn survival">SURVIVAL${small(survSub)}</button>
+          ${survival ? `<button class="btn newsurvival">NEW SURVIVAL${small('&nbsp;')}</button>` : ''}
           <button class="btn settings">SETTINGS${small('&nbsp;')}</button>
         </div>
         <div class="splashfoot">CLICK TO START · K MUTES SOUND</div>
@@ -1240,6 +1368,8 @@ export class Hud {
       else this.showSandbox();
     });
     el.querySelector('.newsandbox')?.addEventListener('click', () => this.confirm('NEW SANDBOX?', 'Erase your saved sandbox and start a new one.', 'NEW SANDBOX', () => this.showSandbox()));
+    el.querySelector('.survival')!.addEventListener('click', () => { this.hideSplash(); this.actions.startSurvival(false); });
+    el.querySelector('.newsurvival')?.addEventListener('click', () => this.confirm('NEW SURVIVAL?', 'Erase your saved Survival run and start fresh at Wave 1?', 'NEW SURVIVAL', () => { this.hideSplash(); this.actions.startSurvival(true); }));
     el.querySelector('.settings')!.addEventListener('click', () => this.toggleSettings());
     this.root.appendChild(el);
     this.splashEl = el;

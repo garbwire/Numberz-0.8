@@ -50,7 +50,8 @@
 import { DX, DY, leftOf, opposite, rightOf, type Dir } from './dirs';
 import { STORY_CAP, clampNum, didClamp, isEven } from './numbers';
 import * as TM from './toolmath';
-import type { Building, BType, MachineOp, ToolId, Token } from './types';
+import type { BType, Building, GameMode, MachineOp, Token, ToolId } from './types';
+import { applyDraftChoice, createSurvivalState, freeCount as survFreeCount, generateDraftChoices, generateSurvivalGoal, survivalWells, toolCost as survToolCost, waveSpec, type DraftChoice, type SurvivalState } from './survival';
 import upgradesData from '../data/upgrades.json';
 import { FLOOR_HALF } from './camera';
 import { parFor, scoreLevel, type LevelScore, type Par } from './score';
@@ -70,7 +71,7 @@ export const UPGRADES = upgradesData as unknown as { tracks: UpgradeTrack[] };
 export const CORNER_SHORT = ['TL', 'TR', 'BR', 'BL'];
 
 /** Every unlockable thing: tools plus the upgrades that change a tool. */
-export const ALL_UNLOCKS = ['adder', 'multiplier', 'subtractor', 'splitter', 'factorial', 'wormhole', 'combine', 'repeater', 'mirror', 'exponent', 'negate', 'incdec', 'root'];
+export const ALL_UNLOCKS = ['adder', 'multiplier', 'subtractor', 'splitter', 'exponent', 'wormhole', 'combine', 'repeater', 'mirror', 'factorial', 'negate', 'incdec', 'root'];
 /** Unlock ids from 0.4 saves / sandbox handicaps that no longer exist (their ability is built in now). */
 export const RETIRED_UNLOCKS = ['adder3', 'splitter3', 'subneg', 'divround', 'merger', 'router', 'divider', 'square', 'cube'];
 /** v1.1: machine types that no longer exist. In an old save each one becomes a plain stream (save.ts). */
@@ -98,12 +99,12 @@ export const TOOL_INFO: Record<ToolId, { type: BType; label: string; key: string
   subtractor: { type: 'subtractor', label: 'SUBTRACT', key: '4', desc: 'Subtract 2 inputs (swap input with T).' },
   repeater: { type: 'repeater', label: 'REPEATER', key: '9', desc: 'Increase stream rate. (Glitched numbers stay raw).' },
   negate: { type: 'negate', label: 'NEGATE', key: 'N', desc: 'Convert input to negative.' },
-  factorial: { type: 'factorial', label: 'FACTORIAL', key: '6', desc: 'n!: 4 → 24 (4 × 3 × 2 × 1). 0! = 1.' },
+  factorial: { type: 'factorial', label: 'FACTORIAL', key: 'M', desc: 'n!: 4 → 24 (4 × 3 × 2 × 1). 0! = 1.' },
   combine: { type: 'combine', label: 'COMBINE', key: '8', desc: 'Joins digits: 4, 7 → 47. T flips the order.' },
-  exponent: { type: 'exponent', label: 'EXPONENT', key: 'M', desc: 'A^B: 5, 2 → 25. T swaps A and B (→ 32).' },
+  exponent: { type: 'exponent', label: 'EXPONENT', key: '6', desc: 'A^B: 5, 2 → 25. T swaps A and B (→ 32).' },
 };
-export const TOOL_ORDER: ToolId[] = ['belt', 'adder', 'multiplier', 'subtractor', 'splitter', 'factorial', 'wormhole', 'combine', 'repeater', 'mirror',
-  'exponent', 'negate', 'incdec', 'root'];
+export const TOOL_ORDER: ToolId[] = ['belt', 'adder', 'multiplier', 'subtractor', 'splitter', 'exponent', 'wormhole', 'combine', 'repeater', 'mirror',
+  'factorial', 'negate', 'incdec', 'root'];
 
 /** Where a tool / upgrade comes from: 'start', 'L1' (Stage 1 Level 1), or a corner tier. */
 export function unlockSource(id: string): { kind: 'start' } | { kind: 'L1' } | { kind: 'corner'; track: number; tier: number } {
@@ -133,7 +134,10 @@ export type WorldEvent =
   | { kind: 'clamp'; op: MachineOp; sym: string; neg: boolean; cap: number } // a result went past the cap and stopped there
   | { kind: 'live'; level: number }                           // a stream started flowing
   | { kind: 'scored'; level: number; score: LevelScore }        // v0.8: a level's stream went live for the first time (score.ts)
-  | { kind: 'reject'; v: number; pin: 'goal' | 'corner'; raw: boolean };
+  | { kind: 'reject'; v: number; pin: 'goal' | 'corner'; raw: boolean }
+  | { kind: 'draft'; choices: DraftChoice[]; bonusPts: number; bonusSec: number }
+  | { kind: 'survivalComplete' }
+  | { kind: 'survivalOver' };
 
 const key = (x: number, y: number) => (x + 4096) * 8192 + (y + 4096);
 /** Direction from square (x,y) to an adjacent square, or −1. */
@@ -151,8 +155,10 @@ export class World {
 
   // ---- game / stage
   seed: number;
-  mode: 'story' | 'sandbox' = 'story';
+  mode: GameMode = 'story';
   sandbox: SandboxConfig | null = null;
+  survival: SurvivalState | null = null;
+  lastDeny = '';
   stage = 1;
   goals: number[] = [];
   hints: string[] = [];
@@ -218,6 +224,7 @@ export class World {
     this.mode = 'story';
     this.zeroWell = null;
     this.sandbox = null;
+    this.survival = null;
     this.stage = stage;
     const def = STAGES[stage - 1];
     this.buildBoard(def.hub, generateWells(this.seed, stage), [...def.goals], def.hints, def.par ?? []);
@@ -233,6 +240,7 @@ export class World {
    */
   setupSandbox(cfg: SandboxConfig = DEFAULT_SANDBOX, saved?: WellSpot[]) {
     this.mode = 'sandbox';
+    this.survival = null;
     this.sandbox = { ...cfg, disabled: [...cfg.disabled] };
     this.stage = 1;
     const wells = saved?.length ? saved : sandboxWells(this.seed, cfg);
@@ -243,6 +251,66 @@ export class World {
     if (cfg.tools === 'all') { this.upTier = [3, 3, 3, 3]; this.upCount = [0, 0, 0, 0]; }
     else { this.upTier = [0, 0, 0, 0]; this.upCount = [0, 0, 0, 0]; }
     this.refreshUnlocks();
+  }
+
+  /** v1.3: Fresh Survival Mode wave board. No CPU corner unlocks; tools unlock via roguelike draft. */
+  setupSurvival(state?: SurvivalState, savedWells?: WellSpot[], savedGoals?: number[]) {
+    this.mode = 'survival';
+    this.sandbox = null;
+    this.zeroWell = null;
+    const s = state ?? createSurvivalState();
+    this.survival = s;
+    this.stage = s.wave;
+    const spec = waveSpec(s.wave);
+    const wells = savedWells?.length ? savedWells : survivalWells(this.seed, s.wave);
+    let goals: number[];
+    if (savedGoals && savedGoals.length === spec.goals) {
+      goals = [...savedGoals];
+    } else {
+      goals = new Array<number>(spec.goals).fill(0);
+      goals[0] = generateSurvivalGoal(s, wells, new Set(), this.seed);
+    }
+    this.buildBoard(spec.hub, wells, goals, [], goals.map(() => 2));
+    this.cornersOn = false;
+    this.upTier = [0, 0, 0, 0];
+    this.upCount = [0, 0, 0, 0];
+    this.refreshUnlocks();
+  }
+
+  /** v1.3: Pick 1 of the 3 draft choices, apply it, and generate the next solvable goal on the CPU. */
+  pickDraft(index: number): DraftChoice | null {
+    const s = this.survival;
+    if (this.mode !== 'survival' || !s || !s.pendingDraft) return null;
+    const choice = s.pendingDraft[index];
+    if (!choice) return null;
+    applyDraftChoice(s, choice);
+    this.refreshUnlocks();
+    // Unlock and generate the next goal if one remains on this wave
+    if (this.reached + 1 < this.goals.length && this.scored[this.reached]) {
+      const wells: WellSpot[] = [];
+      for (const b of this.buildings) if (b.type === 'well') wells.push({ x: b.x, y: b.y, value: b.value });
+      const used = new Set<number>(this.goals.slice(0, this.reached + 1));
+      const next = generateSurvivalGoal(s, wells, used, this.seed);
+      this.reached++;
+      this.goals[this.reached] = next;
+      this.levelStart[this.reached] = this.tick;
+      this.levelPar[this.reached] = parFor(this, this.reached);
+      this.events.push({ kind: 'unlock', level: this.reached + 1 });
+    }
+    return choice;
+  }
+
+  /** v1.3: Clear the floor (refunding all spent points & free charges) and start the next Survival wave. */
+  nextSurvivalWave(enterEndless = false) {
+    const s = this.survival;
+    if (this.mode !== 'survival' || !s) return;
+    this.clearFloor(); // refunds every placed machine's paidPts / paidFree back into s.points / s.freeUses
+    s.wavesCleared = Math.max(s.wavesCleared, s.wave);
+    s.wave++;
+    if (enterEndless) s.endless = true;
+    s.wave6Won = false;
+    s.pendingDraft = null;
+    this.setupSurvival(s);
   }
 
   /** Stage 1: the rectangle "0" of 0s round the 0-glitch (already full of 0s), its tail pointing at pin L1. */
@@ -278,6 +346,7 @@ export class World {
 
   /** Recompute what is unlocked from the corner ladders (call after loading a save). */
   refreshUnlocks() {
+    if (this.mode === 'survival' && this.survival) { this.unlocks = new Set<string>(this.survival.unlocked); return; }
     const u = new Set<string>(['belt']);
     if (this.cornersOn) u.add('adder');
     UPGRADES.tracks.forEach((t, tr) => t.tiers.slice(0, this.upTier[tr]).forEach((x) => x.unlocks.forEach((id) => u.add(id))));
@@ -342,7 +411,7 @@ export class World {
   get craftTime(): number { return CRAFT_TIME; }
   get wellPeriod(): number { return WELL_PERIOD; }
   /** The highest number allowed: 99 (story, normal sandbox), 999 (sandbox HARDER) or 9999 (sandbox EXTREME, v1.1). */
-  get cap(): number { return capFor(this.sandbox); }
+  get cap(): number { return this.mode === 'survival' && this.survival ? waveSpec(this.survival.wave).cap : capFor(this.sandbox); }
   /** Stage 1 before the CPU is on: every glitch except the 0 is hidden ("?") and pours nothing. */
   get wellsHidden(): boolean { return this.hideWells && this.mode === 'story' && this.stage === 1 && !this.cornersOn; }
   /** Is this glitch a hidden "?" right now? */
@@ -353,18 +422,24 @@ export class World {
   get cpuOff(): boolean { return this.mode === 'story' && this.stage === 1 && !this.cornersOn; }
 
   /** Corner unlock goals are shown in story and in an "earn at corners" sandbox; a sandbox with tools picked in setup hides them. */
-  get cornersShown(): boolean { return !(this.mode === 'sandbox' && this.sandbox?.tools !== 'corners'); }
+  get cornersShown(): boolean { return this.mode !== 'survival' && !(this.mode === 'sandbox' && this.sandbox?.tools !== 'corners'); }
 
   /** Active output sides per well: one per story stage (1/2/3), all 4 in sandbox or after the story. */
-  get wellOutputs(): number { return this.mode === 'sandbox' || this.allDone ? 4 : this.stage; }
+  get wellOutputs(): number { return this.mode === 'sandbox' || this.mode === 'survival' || this.allDone ? 4 : this.stage; }
   /** Raw (not tool-made) numbers are only allowed into Stage 1 Level 1's pin. */
   rawOk(i: number): boolean { return this.mode === 'story' && this.stage === 1 && i === 0; }
   upgradeGoal(track: number): UpgradeTier | null {
-    if (!this.cornersOn) return null;
+    if (this.mode === 'survival' || !this.cornersOn) return null;
     return UPGRADES.tracks[track].tiers[this.upTier[track]] ?? null;
   }
 
   isUnlocked(tool: ToolId): boolean { return this.has(tool); }
+  toolCost(tool: ToolId): number { return this.mode === 'survival' && this.survival ? survToolCost(this.survival, tool) : 0; }
+  freeCount(tool: ToolId): number { return this.mode === 'survival' && this.survival ? survFreeCount(this.survival, tool) : 0; }
+  canAfford(tool: ToolId): boolean {
+    if (this.mode !== 'survival' || !this.survival || tool === 'belt') return true;
+    return this.freeCount(tool) > 0 || this.survival.points >= this.toolCost(tool);
+  }
 
   tokenCount(): number {
     let n = 0;
@@ -397,7 +472,13 @@ export class World {
    * Place a building from a tool. Replaces whatever player-built thing is on that square.
    * For belts, `inDir` is the side numbers come in from (defaults to straight through).
    */
+  private static toolOfType(t: BType): ToolId | null {
+    for (const k of TOOL_ORDER) if (TOOL_INFO[k].type === t) return k;
+    return null;
+  }
+
   place(tool: ToolId, x: number, y: number, dir: Dir, inDir?: Dir, ignoreLocks = false): Building | null {
+    this.lastDeny = '';
     if (!this.canPlace(x, y)) return null;
     if (!ignoreLocks && !this.isUnlocked(tool)) return null;
     const info = TOOL_INFO[tool];
@@ -408,17 +489,59 @@ export class World {
     if (old) {
       if (old.type === info.type && old.dir === dir && (info.type !== 'belt' || old.inDir === inD)) return old;
       if (old.type === 'belt' && info.type === 'belt' && old.token) { keepToken = old.token; keepToken.from = inD; }
-      this.removeWithPartner(old);
     }
+    // v1.3 Survival: verify affordability BEFORE removing `old` (accounting for `old`'s refund)
+    const chargeSurv = this.mode === 'survival' && !!this.survival && !ignoreLocks && tool !== 'belt';
+    if (chargeSurv && this.survival) {
+      const s = this.survival;
+      const cost = survToolCost(s, tool);
+      let refundPts = 0;
+      let refundFreeSame = false;
+      if (old) {
+        const partner = old.type === 'wormin' ? this.wormExitOf(old) : old.type === 'wormout' ? this.wormEntranceOf(old) : null;
+        for (const piece of partner ? [old, partner] : [old]) {
+          if (piece.paidFree && World.toolOfType(piece.type) === tool) refundFreeSame = true;
+          else if (piece.paidPts) refundPts += piece.paidPts;
+        }
+      }
+      if (!refundFreeSame && survFreeCount(s, tool) === 0 && s.points + refundPts < cost) {
+        this.lastDeny = `NEED ${cost} PTS`;
+        return null;
+      }
+    }
+    if (old) this.removeWithPartner(old);
     const b = this.makeBuilding(info.type, x, y, dir);
     b.inDir = inD;
     b.token = keepToken;
+    if (chargeSurv && this.survival) {
+      const s = this.survival;
+      if (survFreeCount(s, tool) > 0) {
+        s.freeUses[tool] = survFreeCount(s, tool) - 1;
+        b.paidFree = true;
+        b.paidPts = 0;
+      } else {
+        const cost = survToolCost(s, tool);
+        s.points -= cost;
+        b.paidPts = cost;
+        b.paidFree = false;
+      }
+    }
     this.addBuilding(b);
     return b;
   }
 
   removeBuilding(b: Building) {
     if (b.type === 'hub' || b.type === 'well') return;
+    if (this.mode === 'survival' && this.survival) {
+      if (b.paidFree) {
+        const t = World.toolOfType(b.type);
+        if (t) this.survival.freeUses[t] = survFreeCount(this.survival, t) + 1;
+        b.paidFree = false;
+      } else if (b.paidPts && b.paidPts > 0) {
+        this.survival.points += b.paidPts;
+        b.paidPts = 0;
+      }
+    }
     this.buildings.delete(b);
     for (let i = 0; i < b.size; i++) for (let j = 0; j < b.size; j++) this.cells.delete(key(b.x + i, b.y + j));
   }
@@ -601,6 +724,7 @@ export class World {
     if (!onEdge) return null;
     const cornerX = lx === 0 || lx === s - 1, cornerY = ly === 0 || ly === s - 1;
     if (cornerX && cornerY) {
+      if (this.mode === 'survival') return null; // v1.3: no CPU corner unlocks in Survival Mode
       const track = ly === 0 ? (lx === 0 ? 0 : 1) : (lx === 0 ? 3 : 2); // TL, TR, BR, BL
       return { kind: 'corner', track };
     }
@@ -610,6 +734,16 @@ export class World {
 
   // =============================================================== the tick
   step() {
+    if (this.mode === 'survival' && this.survival) {
+      const s = this.survival;
+      if (s.gameOver || s.wave6Won || s.pendingDraft) return;
+      s.clockSec = Math.max(0, s.clockSec - DT);
+      if (s.clockSec <= 0) {
+        s.gameOver = true;
+        this.events.push({ kind: 'survivalOver' });
+        return;
+      }
+    }
     this.tick++;
     for (const b of this.buildings) {
       if (b.token) { const [x, y] = this.tokenPos(b, b.token); b.token.px = x; b.token.py = y; }
@@ -1048,6 +1182,16 @@ export class World {
       if (!was && this.liveNow[i] && !this.scored[i] && i <= this.reached) {
         this.scored[i] = true;
         this.events.push({ kind: 'scored', level: i + 1, score: scoreLevel(this, i) });
+        if (this.mode === 'survival' && this.survival) {
+          const s = this.survival;
+          const spec = waveSpec(s.wave);
+          s.points += spec.pointBonus;
+          s.clockSec += spec.timeBonus;
+          s.goalsCleared++;
+          const choices = generateDraftChoices(s, this.seed);
+          s.pendingDraft = choices;
+          this.events.push({ kind: 'draft', choices, bonusPts: spec.pointBonus, bonusSec: spec.timeBonus });
+        }
       }
     }
     if (!this.cornersOn && this.liveNow[0] && this.mode === 'story' && this.stage === 1) {
@@ -1057,18 +1201,31 @@ export class World {
       this.events.push({ kind: 'corners' });
     }
     const cur = this.current;
-    const unlockedNow = cur === -1 ? this.goals.length - 1 : cur;
-    while (this.reached < unlockedNow) {
-      this.reached++;
-      this.levelStart[this.reached] = this.tick;
-      this.levelPar[this.reached] = parFor(this, this.reached);
-      this.events.push({ kind: 'unlock', level: this.reached + 1 });
+    if (this.mode !== 'survival') {
+      const unlockedNow = cur === -1 ? this.goals.length - 1 : cur;
+      while (this.reached < unlockedNow) {
+        this.reached++;
+        this.levelStart[this.reached] = this.tick;
+        this.levelPar[this.reached] = parFor(this, this.reached);
+        this.events.push({ kind: 'unlock', level: this.reached + 1 });
+      }
     }
     if (cur === -1 && !this.stageComplete) {
+      if (this.mode === 'survival' && this.survival?.pendingDraft) return;
       this.holdTicks++;
       if (this.holdTicks >= STAGE_HOLD * TICK_HZ) {
         this.stageComplete = true;
-        this.events.push({ kind: 'stage', stage: this.stage });
+        if (this.mode === 'survival' && this.survival) {
+          this.survival.wavesCleared = Math.max(this.survival.wavesCleared, this.survival.wave);
+          if (this.survival.wave === 6 && !this.survival.endless) {
+            this.survival.wave6Won = true;
+            this.events.push({ kind: 'survivalComplete' });
+          } else {
+            this.events.push({ kind: 'stage', stage: this.stage });
+          }
+        } else {
+          this.events.push({ kind: 'stage', stage: this.stage });
+        }
       }
     } else if (cur !== -1) {
       this.holdTicks = 0;
