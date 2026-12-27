@@ -13,9 +13,9 @@ const node = async (m: string): Promise<any> => import(/* @vite-ignore */ m);
 describe('1.1.1 title-screen background', () => {
   it('version (now 1.2.2) and the subtitle "Math Matrix // BUILD 1.3" on the title screen and in the game', async () => {
     const { readFileSync } = await node('node:fs');
-    expect(pkg.version).toBe('1.3.0');
+    expect(pkg.version).toBe('1.3.1');
     const hud: string = readFileSync('src/ui/hud.ts', 'utf8');
-    expect(hud.match(/Math Matrix \/\/ BUILD 1\.3['<]/g)?.length).toBe(2);
+    expect(hud.match(/Math Matrix \/\/ BUILD 1\.3\.1['<]/g)?.length).toBe(2);
     expect(hud).not.toMatch(/Math Matrix \/\/ BUILD 1\.1/);
   });
 

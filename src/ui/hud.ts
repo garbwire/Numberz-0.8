@@ -157,7 +157,7 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.3'));
+    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.3.1'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
@@ -987,7 +987,7 @@ export class Hud {
         </table></div>` : ''}
         <div><div class="sub">TOOLS</div><table class="keys">
           ${row(kb('1', '2', '3', '4', '5'), '1 Stream · 2 Add · 3 Multiply · 4 Subtract · 5 Splitter')}
-          ${row(kb('6', '7', '8', '9', '0'), '6 Exponent · 7 Wormhole · 8 Combine · 9 Repeater · 0 Mirror')}
+          ${row(kb('6', '7', '8', '9', '0'), '6 Repeater · 7 Wormhole · 8 Combine · 9 Mirror · 0 Exponent')}
           ${row(kb('M', 'N', 'B', 'V'), 'M Factorial · N Negate · B +1 / −1 · V Sum')}
           ${row(kb('Q'), 'Copy the tool under the cursor (same facing and T setting)')}
           ${row(kb('T'), 'Switch the A / B order (Subtract, Combine, Exponent) or +1 / −1')}
@@ -1157,6 +1157,31 @@ export class Hud {
     p.querySelector('.surv')?.addEventListener('click', () => { this.overlay?.remove(); this.overlay = null; this.overlayKind = ''; onContinue(); this.actions.startSurvival(false); });
     this.open('level', p);
   }
+
+  // ================================================================ v1.3.1 Survival pause cover
+  private survCover: HTMLElement | null = null;
+  /**
+   * Opaque cover over the whole board (and HUD) while Survival is paused or Settings is open in Survival.
+   * `paused` shows SURVIVAL PAUSED + RESUME; when only Settings is open the cover is a plain backdrop behind it.
+   */
+  setSurvivalCover(show: boolean, paused: boolean) {
+    if (!show) {
+      if (this.survCover) { this.survCover.remove(); this.survCover = null; }
+      return;
+    }
+    if (!this.survCover) {
+      const c = h('div', 'survcover');
+      c.innerHTML = `<div class="survcoverbox"><div class="survcovertitle">SURVIVAL PAUSED</div>
+        <p>The board is hidden while the clock is stopped.</p>
+        <button class="btn go">RESUME ▸</button><div class="small">SPACE TO RESUME</div></div>`;
+      c.querySelector('.go')!.addEventListener('click', (e) => { this.actions.togglePause(); (e.currentTarget as HTMLButtonElement).blur(); });
+      for (const ev of ['pointerdown', 'pointerup', 'click', 'wheel', 'contextmenu', 'dblclick']) c.addEventListener(ev, (e) => { e.stopPropagation(); if (ev === 'contextmenu') e.preventDefault(); });
+      this.root.appendChild(c);
+      this.survCover = c;
+    }
+    this.survCover.classList.toggle('plain', !paused);
+  }
+  get survivalCoverShown(): boolean { return !!this.survCover; }
 
   /** v1.3: Roguelike 3-choice draft screen after each Survival goal goes live. */
   showDraft(choices: DraftChoice[], bonusPts: number, bonusSec: number, onPick: (idx: number) => void) {
@@ -1345,7 +1370,7 @@ export class Hud {
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">Math Matrix // BUILD 1.3</div>
+        <div class="logosub">Math Matrix // BUILD 1.3.1</div>
         <div class="menu">
           <button class="btn story">STORY${small(story ? `CONTINUE · ${story}` : 'NEW · 3 STAGES')}</button>
           ${story ? `<button class="btn newstory">NEW STORY${small('&nbsp;')}</button>` : ''}

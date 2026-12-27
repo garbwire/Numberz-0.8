@@ -238,7 +238,7 @@ const state = () => N(() => {
 const tc = (x, y) => N(([x, y]) => window.__numberz.tileCenter(x, y), [x, y]);
 const shot = async (name, keepMouse = false) => { if (!keepMouse) await page.mouse.move(5, 450); await page.waitForTimeout(300); await page.screenshot({ path: path.join(outDir, name) }); console.log('  screenshot', name); };
 const view = (x, y, scale) => N(([x, y, s]) => { const c = window.__numberz.camera; c.x = x; c.y = y; c.scale = s; }, [x, y, scale]);
-const KEYS = { belt: '1', adder: '2', multiplier: '3', subtractor: '4', splitter: '5', exponent: '6', wormhole: '7', combine: '8', repeater: '9', mirror: '0',
+const KEYS = { belt: '1', adder: '2', multiplier: '3', subtractor: '4', splitter: '5', repeater: '6', wormhole: '7', combine: '8', mirror: '9', exponent: '0',
   factorial: 'm', negate: 'n', incdec: 'b', root: 'v' };
 async function arm(tool) {
   if ((await N(() => window.__numberz.input.tool)) !== tool) await page.keyboard.press(KEYS[tool]);
@@ -326,8 +326,8 @@ await page.waitForTimeout(1200);
 // ---------------------------------------------------------------- 1.2.3: no password; the title screen opens straight on the menu
 const gate = await N(() => { const el = document.querySelector('.splash'); return { pw: !!el?.querySelector('.pw, .gate'), story: !!el?.querySelector('.story') && el.querySelector('.story').offsetParent !== null, sandbox: !!el?.querySelector('.sandbox') && el.querySelector('.sandbox').offsetParent !== null }; });
 check('1.2.3 title screen: no password asked; STORY and SANDBOX are shown straight away', !gate.pw && gate.story && gate.sandbox, JSON.stringify(gate));
-const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.3'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
-check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.3", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
+const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.3.1'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
+check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.3.1", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
 check('1.0: main menu buttons are all the same width and height', splash.sizes.length >= 3 && splash.sizes.every((b) => b.w === splash.sizes[0].w && b.h === splash.sizes[0].h && b.w >= 300 && b.h >= 60), JSON.stringify(splash.sizes));
 await shot('r11-n02-splash-menu.png');
 // ---------------------------------------------------------------- 1.1.1: looping background video on the title screen
@@ -817,12 +817,12 @@ const allLocks = await toolbarLocks();
 check('all 14 tools open after every corner tier; Repeater, Combine, Mirror, Sum, +1 / −1 on the toolbar', allLocks.every((t) => !t[1]) && ['REPEATER', 'COMBINE', 'MIRROR', 'SUM', '+1 / −1'].every((n) => allLocks.some((t) => t[0] === n)), allLocks.map((t) => t[0]).join(' '));
 const keysOk = [];
 for (const [tool, k] of Object.entries(KEYS)) { await page.keyboard.press(k); keysOk.push((await N(() => window.__numberz.input.tool)) === tool ? k : `${k}✗`); await disarm(); }
-check('1.1 hotkeys: 1 Stream 2 Add 3 Multiply 4 Subtract 5 Splitter 6 Exponent 7 Wormhole 8 Combine 9 Repeater 0 Mirror · M Factorial N Negate B +1/−1 V Sum', keysOk.every((k) => !k.includes('✗')), keysOk.join(' '));
+check('1.1 hotkeys: 1 Stream 2 Add 3 Multiply 4 Subtract 5 Splitter 6 Repeater 7 Wormhole 8 Combine 9 Mirror 0 Exponent · M Factorial N Negate B +1/−1 V Sum', keysOk.every((k) => !k.includes('✗')), keysOk.join(' '));
 for (const k of ['z', 'x', 'c']) await page.keyboard.press(k);
 check('0.9 / 1.1: Z, X and C are not tool keys any more', (await N(() => window.__numberz.input.tool)) === null);
 await disarm();
 const tbOrder = await N(() => [...document.querySelectorAll('.toolbar button.tool')].map((b) => `${b.querySelector('.tk')?.textContent}:${b.querySelector('.tl')?.textContent}`).join(' '));
-check('toolbar shows the same order with its key labels, Delete last', tbOrder === '1:STREAM 2:ADD 3:MULTIPLY 4:SUBTRACT 5:SPLITTER 6:EXPONENT 7:WORMHOLE 8:COMBINE 9:REPEATER 0:MIRROR M:FACTORIAL N:NEGATE B:+1 / −1 V:SUM DEL:DELETE', tbOrder);
+check('toolbar shows the same order with its key labels, Delete last', tbOrder === '1:STREAM 2:ADD 3:MULTIPLY 4:SUBTRACT 5:SPLITTER 6:REPEATER 7:WORMHOLE 8:COMBINE 9:MIRROR 0:EXPONENT M:FACTORIAL N:NEGATE B:+1 / −1 V:SUM DEL:DELETE', tbOrder);
 await page.keyboard.press('Delete');
 const delOn = await N(() => window.__numberz.input.deleteMode);
 await page.keyboard.press('Delete');
@@ -855,7 +855,7 @@ console.log('  screenshot r11-toolbar.png');
   check('1.0: hovering SUM shows the Sum tooltip', /SUM/i.test(tipU) && /99/.test(tipU), tipU);
   await shot('r11-05-toolbar-sum-tooltip.png', true);
   // 1.1: Exponent and Factorial tooltips
-  for (const [label, re, file] of [['EXPONENT', /EXPONENT[\s\S]*\[6\][\s\S]*5, 2 → 25[\s\S]*T swaps/, 'r11-exponent-tooltip.png'], ['FACTORIAL', /FACTORIAL[\s\S]*\[M\][\s\S]*4 → 24[\s\S]*0! = 1/, 'r11-factorial-tooltip.png']]) {
+  for (const [label, re, file] of [['EXPONENT', /EXPONENT[\s\S]*\[0\][\s\S]*5, 2 → 25[\s\S]*T swaps/, 'r11-exponent-tooltip.png'], ['FACTORIAL', /FACTORIAL[\s\S]*\[M\][\s\S]*4 → 24[\s\S]*0! = 1/, 'r11-factorial-tooltip.png']]) {
     const btn = await page.locator('.toolbar .tool', { hasText: label }).first();
     const bx = await btn.boundingBox();
     await page.mouse.move(bx.x + bx.width / 2, bx.y + bx.height / 2);
@@ -959,13 +959,13 @@ await page.waitForTimeout(200);
 await page.click('.btnrow button:has-text("CONTROLS")');
 await page.waitForTimeout(300);
 const ctl = await N(() => { const el = document.querySelector('.panel.controls'); return { open: window.__numberz.hud.overlayName, txt: el?.textContent ?? '', groups: [...(el?.querySelectorAll('.sub') ?? [])].map((e) => e.textContent) }; });
-const needKeys = [/Copy the tool under the cursor/, /Ctrl\s*\+\s*Z/, /Ctrl\s*\+\s*Y/, /Esc/, /Delete\s*\/\s*Backspace/, /KSound/, /GFold/, /TSwitch/, /RRotate/, /Shift\s*\+\s*right click/, /0 Mirror/, /7 Wormhole/, /8 Combine/, /B \+1/, /V Sum/, /M Factorial/, /6 Exponent/, /5 Splitter/, /Wormhole \(7\)/, /Space/, /WASD|W\s*A\s*S\s*D/];
+const needKeys = [/Copy the tool under the cursor/, /Ctrl\s*\+\s*Z/, /Ctrl\s*\+\s*Y/, /Esc/, /Delete\s*\/\s*Backspace/, /KSound/, /GFold/, /TSwitch/, /RRotate/, /Shift\s*\+\s*right click/, /9 Mirror/, /7 Wormhole/, /8 Combine/, /B \+1/, /V Sum/, /M Factorial/, /6 Repeater/, /5 Splitter/, /Wormhole \(7\)/, /Space/, /WASD|W\s*A\s*S\s*D/];
 const missing = needKeys.filter((r) => !r.test(ctl.txt)).map(String);
 check('0.8: ⌨ CONTROLS opens a separate Controls panel grouped TOOLS / BUILDING / CAMERA / OTHER', ctl.open === 'controls' && ctl.groups.join() === 'TOOLS,BUILDING,CAMERA,OTHER', JSON.stringify(ctl.groups));
 check('0.8: the Controls panel lists every hotkey (Q, Ctrl+Z / Ctrl+Y, Esc, Delete / Backspace, K, G, T, R, Shift + right click, tools, camera)', missing.length === 0, missing.join(' '));
 check('0.8: the hidden calculator is not listed', !/calc|= = =|three times/i.test(ctl.txt));
 check('0.9: the Controls panel no longer mentions the Merger, Router or a Z tool key', !/merger|router|Z Root/i.test(ctl.txt));
-check('1.1: the Controls panel lists the tools in toolbar order and has no Divide, Square or Cube', /1 Stream · 2 Add · 3 Multiply · 4 Subtract · 5 Splitter/.test(ctl.txt) && /6 Exponent · 7 Wormhole · 8 Combine · 9 Repeater · 0 Mirror/.test(ctl.txt) && /M Factorial · N Negate · B \+1 \/ −1 · V Sum/.test(ctl.txt) && !/Divide|Square|Cube/.test(ctl.txt) && !/rounding/i.test(ctl.txt), ctl.txt.slice(0, 260));
+check('1.1: the Controls panel lists the tools in toolbar order and has no Divide, Square or Cube', /1 Stream · 2 Add · 3 Multiply · 4 Subtract · 5 Splitter/.test(ctl.txt) && /6 Repeater · 7 Wormhole · 8 Combine · 9 Mirror · 0 Exponent/.test(ctl.txt) && /M Factorial · N Negate · B \+1 \/ −1 · V Sum/.test(ctl.txt) && !/Divide|Square|Cube/.test(ctl.txt) && !/rounding/i.test(ctl.txt), ctl.txt.slice(0, 260));
 await shot('r11-22-controls-menu.png');
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
@@ -1575,7 +1575,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
       const fb = parseFloat(el.style.getPropertyValue('--faceb')); const logo = el.querySelector('.logo canvas').getBoundingClientRect(); const sub = el.querySelector('.logosub')?.textContent;
       const menu = el.querySelector('.menu').getBoundingClientRect();
       return { portrait: el.classList.contains('portrait'), bg: cs.backgroundImage.slice(0, 60), fb, logoTop: logo.top, menuB: menu.bottom, menuR: menu.right, menuL: menu.left, sub }; });
-    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.3`,
+    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.3.1`,
       ti.portrait && /^linear-gradient/.test(ti.bg) && ti.fb > 40 && ti.fb <= ti.logoTop + 30 && ti.menuB <= vh && ti.menuL >= 0 && ti.menuR <= vw && /BUILD 1\.3/.test(ti.sub ?? ''), JSON.stringify(ti));
     // fresh save: the welcome tip fits the phone and uses touch wording; every popup fits a 360 px screen
     await startStory(p, T);
@@ -2009,7 +2009,7 @@ for (const reduced of [false, true]) {
     survBtn: !!document.querySelector('.splash .survival'),
     sub: document.querySelector('.splash .logosub')?.textContent ?? '',
   }));
-  check('1.3 title screen: SURVIVAL button present alongside Story/Sandbox and BUILD 1.3', menu13.survBtn && /BUILD 1.3/.test(menu13.sub), JSON.stringify(menu13));
+  check('1.3 title screen: SURVIVAL button present alongside Story/Sandbox and BUILD 1.3.1', menu13.survBtn && /BUILD 1.3.1/.test(menu13.sub), JSON.stringify(menu13));
 
   await p.click('.splash .survival');
   await p.waitForTimeout(500);
@@ -2024,8 +2024,8 @@ for (const reduced of [false, true]) {
     const costs = [...document.querySelectorAll('.toolbar .tool[data-tool]')].map((b) => [b.dataset.tool, b.classList.contains('locked'), b.querySelector('.cost')?.textContent ?? '', b.querySelector('.lock')?.textContent ?? '']);
     return { mode: w.mode, wave: s?.wave, pts: s?.points, clk: Math.round(s?.clockSec ?? 0), hub: w.hub.size, goals: w.goals.length, cornersShown: w.cornersShown, survbar, sideDisp, costs };
   });
-  check('1.3 Survival Wave 1: 3×3 CPU (4 goals), 12 pts, ~2:30 clock, HUD strip visible, no corners panel',
-    init.mode === 'survival' && init.wave === 1 && init.pts === 12 && init.clk >= 145 && init.hub === 3 && init.goals === 4 && !init.cornersShown && /12 PTS/.test(init.survbar) && init.sideDisp === 'none',
+  check('1.3 Survival Wave 1: 3×3 CPU (4 goals), 10 pts, ~2:30 clock, HUD strip visible, no corners panel',
+    init.mode === 'survival' && init.wave === 1 && init.pts === 10 && init.clk >= 145 && init.hub === 3 && init.goals === 4 && !init.cornersShown && /10 PTS/.test(init.survbar) && init.sideDisp === 'none',
     JSON.stringify({ mode: init.mode, wave: init.wave, pts: init.pts, clk: init.clk, survbar: init.survbar, sideDisp: init.sideDisp }));
 
   const addBadge = init.costs.find((c) => c[0] === 'adder');

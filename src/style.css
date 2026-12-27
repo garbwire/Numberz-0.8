@@ -533,3 +533,18 @@ html.compact .panel.sandbox .presets .btn { min-height: 44px; }
   .dcards { grid-template-columns: 1fr; gap: 8px; }
   .dcard { padding: 10px 12px; }
 }
+
+/* ---------- v1.3.1: Survival pause cover (opaque: the board can't be studied while the clock is stopped) ---------- */
+.survcover { position: absolute; inset: 0; z-index: 8; background: #000; display: flex; align-items: center; justify-content: center;
+  pointer-events: auto; touch-action: none; }
+.survcoverbox { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 20px;
+  max-width: calc(100vw - 24px); transform: scale(var(--ui)); }
+.survcovertitle { font-size: 30px; letter-spacing: 4px; color: var(--green); text-shadow: 0 0 12px rgba(0, 255, 102, .45); }
+.survcoverbox p { margin: 0; color: var(--green-dim); font-size: 13px; }
+.survcoverbox .go { min-width: 180px; min-height: 44px; font-size: 16px; }
+.survcoverbox .small { color: var(--green-dim); font-size: 11px; letter-spacing: 1px; }
+.survcover.plain .survcoverbox { display: none; }
+html.compact .survcoverbox { transform: none; }
+html.compact .survcovertitle { font-size: 22px; letter-spacing: 3px; }
+html.touch .survcoverbox .small { display: none; }
+.overlay { z-index: 9; } /* v1.3.1: Settings / Help / Controls / dialogs stay usable above the Survival pause cover */
