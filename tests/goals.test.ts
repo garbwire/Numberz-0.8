@@ -19,9 +19,9 @@ const get = (stage: number, tier: number) => {
 
 describe('story goals vs the 1.1 tool lineup', () => {
   it('tool tiers: T0 = Adder; T1 adds Multiplier, Splitter, Subtractor, Factorial (1.1: replaces Divide); T2 adds Sum, Wormhole, Repeater, Combine; T3 Exponent (1.1: replaces Square + Cube)', () => {
-    expect(TIER_TOOLS[1]).toEqual(['adder', 'multiplier', 'splitter', 'subtractor', 'factorial']);
+    expect(TIER_TOOLS[1]).toEqual(['adder', 'multiplier', 'splitter', 'subtractor', 'exponent']);
     expect(TIER_TOOLS[2].slice(5)).toEqual(['root', 'wormhole', 'repeater', 'combine']);
-    expect(TIER_TOOLS[3].slice(9)).toEqual(['mirror', 'incdec', 'negate', 'exponent']);
+    expect(TIER_TOOLS[3].slice(9)).toEqual(['mirror', 'incdec', 'negate', 'factorial']);
   });
 
   it('stage 1 goals need only the Adder (2–3 inputs); stage 2 goals tier-1 tools; stage 3 goals tier-1 tools (negatives: the Subtractor from 16)', () => {

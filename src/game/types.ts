@@ -9,6 +9,8 @@ export type BType =
   | 'repeater'                                                       // one in the back, each number sent out twice (v0.5)
   | 'sink';                                              // TESTS ONLY (not a tool): swallows numbers and counts them in `value`
 
+export type GameMode = 'story' | 'sandbox' | 'survival';
+
 /** What the player can pick from the toolbar. Wells are NOT placeable: the board generates them. */
 export type ToolId = 'belt' | 'adder' | 'multiplier' | 'root' | 'mirror' | 'splitter' | 'wormhole' | 'incdec'
   | 'subtractor' | 'repeater' | 'negate' | 'factorial' | 'combine' | 'exponent';
@@ -62,4 +64,6 @@ export interface Building {
   last: MachineOp | null;
   flash: number;        // tick of the last delivery / event (for highlight pulses)
   auto?: boolean;       // v0.8: a trace the game drew (glitch digits, the Stage 1 "0"): not counted as the player's parts in scores
+  paidPts?: number;     // v1.3 survival: exact points paid when placed (refunded on delete/undo/wave clear)
+  paidFree?: boolean;   // v1.3 survival: true if placed using a free charge (refunded on delete/undo/wave clear)
 }

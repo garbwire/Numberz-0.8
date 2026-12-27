@@ -781,9 +781,9 @@ function drawHub(g: CanvasRenderingContext2D, cam: Camera, w: World, h: Building
     const col = STATE_COLOR[st];
     pinRect(p.x + 0.5, p.y + 0.5, p.side, 0.32, col, st === 'build' ? blink : st === 'locked' ? 0.7 : 0.95);
   }
-  // ---- corner upgrade ports (L-shaped: they take numbers from both outward sides)
+  // ---- corner upgrade ports (L-shaped: they take numbers from both outward sides; hidden in Survival Mode)
   const corners: [number, number, Dir, Dir][] = [[0, 0, 0, 3], [n - 1, 0, 0, 1], [n - 1, n - 1, 2, 1], [0, n - 1, 2, 3]];
-  corners.forEach(([lx, ly, s1, s2], track) => {
+  if (w.mode !== 'survival') corners.forEach(([lx, ly, s1, s2], track) => {
     const open = !!w.upgradeGoal(track);
     for (const sd of [s1, s2]) pinRect(h.x + lx + 0.5, h.y + ly + 0.5, sd, 0.22, open ? CYAN : '#24403a', open ? 0.9 : 0.6);
   });
@@ -797,7 +797,7 @@ function drawHub(g: CanvasRenderingContext2D, cam: Camera, w: World, h: Building
   g.font = `700 ${Math.max(8, s * 0.13 * Math.min(ui, 1.2))}px ${FONT}`;
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = hexA(GREEN, 0.75);
-  g.fillText(w.allDone ? 'CPU · FREE BUILD' : w.mode === 'sandbox' ? 'CPU · SANDBOX' : !w.cornersOn ? 'CPU · OFF' : `CPU · STAGE ${w.stage}`, x0 + size / 2, y0 + inset + s * 0.17);
+  g.fillText(w.allDone ? 'CPU · FREE BUILD' : w.mode === 'survival' ? (w.survival?.endless ? `CPU · ENDLESS W${w.stage}` : `CPU · WAVE ${w.stage}`) : w.mode === 'sandbox' ? 'CPU · SANDBOX' : !w.cornersOn ? 'CPU · OFF' : `CPU · STAGE ${w.stage}`, x0 + size / 2, y0 + inset + s * 0.17);
 
   // ---- each pin's goal number, drawn just inside its pin, ringed by its state
   for (const p of w.pins) {
@@ -906,12 +906,12 @@ function drawCursor(g: CanvasRenderingContext2D, cam: Camera, w: World, v: ViewS
   const blocked = !w.canPlace(hx, hy);
   let col = 'rgba(0,255,102,0.7)';
   if (v.deleteMode) col = there && there.type !== 'hub' ? '#ff5c6c' : 'rgba(255,92,108,0.5)';
-  else if (v.tool && (blocked || !w.isUnlocked(v.tool))) col = '#ff5c6c';
+  else if (v.tool && (blocked || !w.isUnlocked(v.tool) || !w.canAfford(v.tool))) col = '#ff5c6c';
 
   if (v.tool && !v.deleteMode) {
     const info = TOOL_INFO[v.tool];
     const wp = v.tool === 'wormhole' ? v.wormPending : null;
-    const bad = blocked || !w.isUnlocked(v.tool) || (!!wp && !(v.wormReach ?? []).some(([x, y]) => x === hx && y === hy));
+    const bad = blocked || !w.isUnlocked(v.tool) || !w.canAfford(v.tool) || (!!wp && !(v.wormReach ?? []).some(([x, y]) => x === hx && y === hy));
     if (info.type === 'belt') {
       const cx = hx + 0.5, cy = hy + 0.5;
       const back = opposite(v.rot);

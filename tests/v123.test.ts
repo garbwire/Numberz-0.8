@@ -57,7 +57,7 @@ describe('1.2.3 goal popups toggle', () => {
     expect(hud).toMatch(/DON'T SHOW AGAIN/);
     expect(hud).toMatch(/data-k="goalPopups"><button class="btn" data-v="true">ON<\/button><button class="btn" data-v="false">OFF/);
     expect(hud).toMatch(/if \(this\.settings\.goalPopups === false\) return;/);
-    expect(main).toMatch(/if \(settings\.goalPopups\) hud\.showResult/);
+    expect(main).toMatch(/if \(settings\.goalPopups[^)]*\) hud\.showResult/);
     expect(hud).toMatch(/showStageComplete/);
     expect(hud).not.toMatch(/goalPopups[^\n]*showStageComplete/);
   });
@@ -165,9 +165,9 @@ describe('1.2.3 sandbox presets', () => {
 });
 
 describe('1.2.3 version', () => {
-  it('version 1.2.3, BUILD 1.2.3, saves still v10', async () => {
-    expect(pkg.version).toBe('1.2.3');
-    expect((await src('src/ui/hud.ts')).match(/Math Matrix \/\/ BUILD 1\.2\.3['<]/g)?.length).toBe(2);
+  it('version 1.2.3, BUILD 1.3, saves still v10', async () => {
+    expect(pkg.version).toBe('1.3.0');
+    expect((await src('src/ui/hud.ts')).match(/Math Matrix \/\/ BUILD 1\.3['<]/g)?.length).toBe(2);
     expect(serialize(new World(1), new Camera()).version).toBe(10);
   });
 });

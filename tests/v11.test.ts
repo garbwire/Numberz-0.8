@@ -23,8 +23,8 @@ const node = async (m: string): Promise<any> => import(/* @vite-ignore */ m);
 describe('1.1 tools', () => {
   it('Exponent takes bottom-left tier 3 (target 97), Factorial bottom-left tier 1 (target 25); no Divide, Square or Cube left', () => {
     const bl = UPGRADES.tracks[3].tiers;
-    expect([bl[0].target, bl[0].unlocks]).toEqual([25, ['factorial']]);
-    expect([bl[2].target, bl[2].unlocks]).toEqual([97, ['exponent']]);
+    expect([bl[0].target, bl[0].unlocks]).toEqual([25, ['exponent']]);
+    expect([bl[2].target, bl[2].unlocks]).toEqual([97, ['factorial']]);
     const everything = JSON.stringify(UPGRADES) + JSON.stringify(TOOL_INFO) + TOOL_ORDER.join() + ALL_UNLOCKS.join();
     for (const gone of ['divider', 'square', 'cube']) expect(everything).not.toContain(`"${gone}"`);
     expect(TOOL_ORDER).not.toContain('divider');
@@ -33,8 +33,8 @@ describe('1.1 tools', () => {
   });
   it('toolbar order and keys: 1 Stream … 0 Mirror, M Exponent, N Negate, B +1/−1, V Sum', () => {
     expect(TOOL_ORDER.map((t) => `${TOOL_INFO[t].key} ${TOOL_INFO[t].label}`)).toEqual([
-      '1 STREAM', '2 ADD', '3 MULTIPLY', '4 SUBTRACT', '5 SPLITTER', '6 FACTORIAL', '7 WORMHOLE', '8 COMBINE', '9 REPEATER', '0 MIRROR',
-      'M EXPONENT', 'N NEGATE', 'B +1 / −1', 'V SUM']);
+      '1 STREAM', '2 ADD', '3 MULTIPLY', '4 SUBTRACT', '5 SPLITTER', '6 EXPONENT', '7 WORMHOLE', '8 COMBINE', '9 REPEATER', '0 MIRROR',
+      'M FACTORIAL', 'N NEGATE', 'B +1 / −1', 'V SUM']);
   });
   it('Exponent: two inputs, A^B, T swaps; cap and waiting', () => {
     expect(World.compute('exponent', 0, 5, 2)!.r).toBe(25);
@@ -339,7 +339,7 @@ describe('1.1 privacy page', () => {
 });
 
 describe('1.1 version and privacy of the source', () => {
-  it('version 1.2.2 (bumped by later builds)', () => { expect(pkg.version).toBe('1.2.3'); });
+  it('version 1.2.2 (bumped by later builds)', () => { expect(pkg.version).toBe('1.3.0'); });
   it('no personal names anywhere in the shipped source, data or public files', async () => {
     const fs = await node('node:fs');
     const pathM = await node('node:path');

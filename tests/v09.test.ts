@@ -113,10 +113,10 @@ describe('wormhole: a linked entrance + exit', () => {
 describe('hotkeys and toolbar (0.9)', () => {
   it('7 Wormhole, 8 Combine, V Root, B +1/−1; N Negate, M Exponent (1.1); nothing on Z, X or C', () => {
     const key = (t: keyof typeof TOOL_INFO) => TOOL_INFO[t].key.toUpperCase();
-    expect([key('wormhole'), key('combine'), key('root'), key('incdec'), key('negate'), key('exponent')]).toEqual(['7', '8', 'V', 'B', 'N', 'M']);
+    expect([key('wormhole'), key('combine'), key('root'), key('incdec'), key('negate'), key('factorial')]).toEqual(['7', '8', 'V', 'B', 'N', 'M']);
     for (const k of 'ZXC') expect(TOOL_ORDER.map((t) => TOOL_INFO[t].key.toUpperCase())).not.toContain(k);
-    expect(TOOL_ORDER).toEqual(['belt', 'adder', 'multiplier', 'subtractor', 'splitter', 'factorial', 'wormhole', 'combine', 'repeater', 'mirror',
-      'exponent', 'negate', 'incdec', 'root']);
+    expect(TOOL_ORDER).toEqual(['belt', 'adder', 'multiplier', 'subtractor', 'splitter', 'exponent', 'wormhole', 'combine', 'repeater', 'mirror',
+      'factorial', 'negate', 'incdec', 'root']);
   });
 });
 

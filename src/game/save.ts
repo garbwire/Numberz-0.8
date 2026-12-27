@@ -36,12 +36,14 @@
 import { parFor } from './score';
 import type { Camera } from './camera';
 import { leftOf, opposite, rightOf, type Dir } from './dirs';
-import type { BType, ToolId } from './types';
+import type { BType, GameMode, ToolId } from './types';
+import { createSurvivalState, SURVIVAL_STARTER_TOOLS, type SurvivalState } from './survival';
 import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, type SandboxConfig } from './board';
 import { ALL_UNLOCKS, RETIRED_TYPES, TOOL_ORDER, TOOL_INFO, World } from './world';
 
 export const SAVE_KEY = 'numberz.save.v3';
 export const SANDBOX_KEY = 'numberz.sandbox.v3';
+export const SURVIVAL_KEY = 'numberz.survival.v3';
 export const OLD_KEYS = ['numberz.save.v2', 'numberz.save.v1'];
 const VERSION = 10;
 /** Save versions this build can read (3 = builds 0.3–0.4 … 8 = build 0.9, 9 = build 1.0; all migrated on load). */
@@ -52,9 +54,9 @@ export const lastMigration = { mergers: 0, routers: 0, tools: 0 };
 export const RENAMED: Record<string, string> = { digitsum: 'root' };
 
 type Tok = [number, number, Dir, Dir, number];
-interface SavedBuilding { t: BType | 'merger' | 'router' | 'divider' | 'square' | 'cube'; x: number; y: number; d: Dir; i?: Dir; tok?: Tok; a?: number; b?: number; c?: number; o?: number; m?: number; f?: (number | null)[]; r?: number; mf?: [number, number]; au?: 1 }
+interface SavedBuilding { t: BType | 'merger' | 'router' | 'divider' | 'square' | 'cube'; x: number; y: number; d: Dir; i?: Dir; tok?: Tok; a?: number; b?: number; c?: number; o?: number; m?: number; f?: (number | null)[]; r?: number; mf?: [number, number]; au?: 1; pp?: number; pf?: 1 }
 interface SaveData {
-  version: number; mode: 'story' | 'sandbox'; sandbox?: SandboxConfig; seed: number; stage: number; reached: number;
+  version: number; mode: GameMode; sandbox?: SandboxConfig; survival?: SurvivalState; goals?: number[]; seed: number; stage: number; reached: number;
   stageComplete: boolean; allDone: boolean; cornersOn: boolean;
   pinLast: number[]; upTier: number[]; upCount: number[]; totalDelivered: number;
   camera: { x: number; y: number; scale: number }; wells: { x: number; y: number; o: Dir[]; v?: number }[]; buildings: SavedBuilding[];
@@ -80,6 +82,8 @@ export function serialize(w: World, cam: Camera): SaveData {
     if (b.mode) s.m = b.mode;
     if (b.type === 'repeater') { if (b.rep) s.r = b.rep; s.mf = [b.am ? 1 : 0, b.om ? 1 : 0]; }
     if (b.auto) s.au = 1;
+    if (b.paidPts) s.pp = b.paidPts;
+    if (b.paidFree) s.pf = 1;
     buildings.push(s);
   }
   return {
@@ -90,6 +94,16 @@ export function serialize(w: World, cam: Camera): SaveData {
     camera: { x: cam.x, y: cam.y, scale: cam.scale }, wells, buildings,
     ls: w.levelStart.map((t) => Math.min(1e7, Math.max(0, w.tick - t))), sc: w.scored.map((x) => (x ? 1 : 0)),
     ...(zw ? { zw } : {}),
+    ...(w.mode === 'survival' && w.survival ? {
+      survival: {
+        ...w.survival,
+        unlocked: [...w.survival.unlocked],
+        discounts: { ...w.survival.discounts },
+        freeUses: { ...w.survival.freeUses },
+        pendingDraft: w.survival.pendingDraft ? [...w.survival.pendingDraft] : null,
+      },
+      goals: [...w.goals],
+    } : {}),
   };
 }
 
@@ -97,6 +111,37 @@ const TOOL_FOR: Record<string, ToolId> = { ...Object.fromEntries(TOOL_ORDER.map(
 const isInt = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
 const isDir = (n: unknown): n is Dir => isInt(n, 0, 3);
 const isNum = (n: unknown): n is number => isInt(n, -9999, 9999);
+
+function cleanSurvival(c: unknown): SurvivalState {
+  const base = createSurvivalState();
+  const o = (c && typeof c === 'object' ? c : {}) as Partial<SurvivalState>;
+  const validTool = (x: unknown): x is ToolId => typeof x === 'string' && TOOL_ORDER.includes(x as ToolId);
+  const unlocked = Array.isArray(o.unlocked) ? o.unlocked.filter(validTool) : [...SURVIVAL_STARTER_TOOLS];
+  if (!unlocked.includes('belt')) unlocked.unshift('belt');
+  const discounts: Partial<Record<ToolId, number>> = {};
+  if (o.discounts && typeof o.discounts === 'object') {
+    for (const [k, v] of Object.entries(o.discounts)) if (validTool(k) && isInt(v, 1, 20)) discounts[k] = v;
+  }
+  const freeUses: Partial<Record<ToolId, number>> = {};
+  if (o.freeUses && typeof o.freeUses === 'object') {
+    for (const [k, v] of Object.entries(o.freeUses)) if (validTool(k) && isInt(v, 0, 999)) freeUses[k] = v;
+  }
+  return {
+    wave: isInt(o.wave, 1, 999) ? o.wave : base.wave,
+    points: isInt(o.points, 0, 99999) ? o.points : base.points,
+    unlocked,
+    discounts,
+    freeUses,
+    clockSec: typeof o.clockSec === 'number' && Number.isFinite(o.clockSec) && o.clockSec >= 0 ? o.clockSec : base.clockSec,
+    goalsCleared: isInt(o.goalsCleared, 0, 999999) ? o.goalsCleared : 0,
+    wavesCleared: isInt(o.wavesCleared, 0, 9999) ? o.wavesCleared : 0,
+    endless: o.endless === true,
+    wave6Won: o.wave6Won === true,
+    gameOver: o.gameOver === true,
+    pendingDraft: Array.isArray(o.pendingDraft) && o.pendingDraft.length === 3 ? o.pendingDraft : null,
+    draftStep: isInt(o.draftStep, 0, 999999) ? o.draftStep : 0,
+  };
+}
 
 function cleanSandbox(c: unknown): SandboxConfig {
   const o = (c && typeof c === 'object' ? c : {}) as Partial<SandboxConfig>;
@@ -118,7 +163,11 @@ export function deserialize(data: unknown, cam?: Camera): World {
   const old = d.version === 3;
   let w: World;
   const own = Array.isArray(d.wells) && d.wells.length > 0 && d.wells.every((s) => s && isInt(s.x, -1000, 1000) && isInt(s.y, -1000, 1000) && isInt(s.v, -9, 9));
-  if (d.mode === 'sandbox') {
+  if (d.mode === 'survival') {
+    w = new World(d.seed, 1);
+    const savedGoals = Array.isArray(d.goals) && d.goals.every(isNum) ? d.goals : undefined;
+    w.setupSurvival(cleanSurvival(d.survival), own ? d.wells.map((s) => ({ x: s.x, y: s.y, value: s.v! })) : undefined, savedGoals);
+  } else if (d.mode === 'sandbox') {
     w = new World(d.seed, 1);
     // goals come from the save's own glitches (1.1: new boards may differ, e.g. negative glitches when negatives are ON)
     w.setupSandbox(cleanSandbox(d.sandbox), own ? d.wells.map((s) => ({ x: s.x, y: s.y, value: s.v! })) : undefined);
@@ -174,6 +223,8 @@ export function deserialize(data: unknown, cam?: Camera): World {
     if (isInt(s.m, 0, 2)) b.mode = old ? migrateMode(b.type, s.m) : w.modeOf({ type: b.type, mode: s.m });
     if (b.type === 'repeater') { if (isInt(s.r, 0, 2)) b.rep = s.r; if (Array.isArray(s.mf)) { b.am = s.mf[0] === 1; b.om = s.mf[1] === 1; } }
     if (s.au === 1) b.auto = true;
+    if (isInt(s.pp, 0, 99)) b.paidPts = s.pp;
+    if (s.pf === 1) b.paidFree = true;
   }
   // v0.9: a Merger / Router from an older save becomes a plain trace on its square, facing the same way. A Merger takes
   // its input from the side that is fed (back first, then left, right); a Router just passes straight through.
@@ -220,23 +271,31 @@ export function migrateMode(type: BType | 'divider', m: number): number {
 }
 
 /** A quick look at a save without loading it (title screen labels). */
-export function peekSave(mode: 'story' | 'sandbox'): { stage: number; reached: number; allDone: boolean; hub: number } | null {
+export function peekSave(mode: GameMode): { stage: number; reached: number; allDone: boolean; hub: number; wave?: number; gameOver?: boolean } | null {
   try {
     const raw = localStorage.getItem(slotKey(mode));
     if (!raw) return null;
     const d = JSON.parse(raw);
     if (!d || !READABLE.includes(d.version)) return null;
-    return { stage: Number(d.stage) || 1, reached: Number(d.reached) || 0, allDone: d.allDone === true, hub: Number(d.sandbox?.hub) || 4 };
+    if (mode === 'survival' && d.survival?.gameOver) return null;
+    return {
+      stage: Number(d.stage) || 1,
+      reached: Number(d.reached) || 0,
+      allDone: d.allDone === true,
+      hub: Number(d.sandbox?.hub) || 4,
+      wave: Number(d.survival?.wave) || Number(d.stage) || 1,
+      gameOver: d.survival?.gameOver === true,
+    };
   } catch { return null; }
 }
 
-const slotKey = (mode: 'story' | 'sandbox') => (mode === 'sandbox' ? SANDBOX_KEY : SAVE_KEY);
+const slotKey = (mode: GameMode) => (mode === 'sandbox' ? SANDBOX_KEY : mode === 'survival' ? SURVIVAL_KEY : SAVE_KEY);
 
 export function saveGame(w: World, cam: Camera): boolean {
   try { localStorage.setItem(slotKey(w.mode), JSON.stringify(serialize(w, cam))); return true; } catch { return false; }
 }
 
-export function loadGame(cam: Camera, mode: 'story' | 'sandbox' = 'story'): World | null {
+export function loadGame(cam: Camera, mode: GameMode = 'story'): World | null {
   try {
     const raw = localStorage.getItem(slotKey(mode));
     if (!raw) return null;
@@ -258,11 +317,14 @@ export function takeOldSave(): boolean {
 
 /** Which mode was played last (so a reload reopens it). */
 export const MODE_KEY = 'numberz.mode.v3';
-export function lastMode(): 'story' | 'sandbox' {
-  try { return localStorage.getItem(MODE_KEY) === 'sandbox' ? 'sandbox' : 'story'; } catch { return 'story'; }
+export function lastMode(): GameMode {
+  try {
+    const m = localStorage.getItem(MODE_KEY);
+    return m === 'sandbox' ? 'sandbox' : m === 'survival' ? 'survival' : 'story';
+  } catch { return 'story'; }
 }
-export function setLastMode(m: 'story' | 'sandbox') { try { localStorage.setItem(MODE_KEY, m); } catch { /* ignore */ } }
+export function setLastMode(m: GameMode) { try { localStorage.setItem(MODE_KEY, m); } catch { /* ignore */ } }
 
-export function clearSave(mode: 'story' | 'sandbox' = 'story') {
+export function clearSave(mode: GameMode = 'story') {
   try { localStorage.removeItem(slotKey(mode)); } catch { /* ignore */ }
 }

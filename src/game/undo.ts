@@ -17,7 +17,7 @@ import { TOOL_INFO, TOOL_ORDER, type World } from './world';
 export const UNDO_LIMIT = 50;
 type State = string | null; // JSON of the square's layout, or null = empty
 
-interface Saved { t: string; d: Dir; i?: Dir; m?: number; a?: 1 }
+interface Saved { t: string; d: Dir; i?: Dir; m?: number; a?: 1; pp?: number; pf?: 1 }
 interface Change { x: number; y: number; before: State; after: State }
 
 const TOOL_FOR: Record<string, ToolId> = Object.fromEntries(TOOL_ORDER.map((t) => [TOOL_INFO[t].type, t]));
@@ -30,6 +30,8 @@ export function stateOf(b: Building | undefined): State {
   if (b.type === 'belt') s.i = b.inDir;
   if (b.mode) s.m = b.mode;
   if (b.auto) s.a = 1; // a game-drawn digit trace stays game-drawn when Clear floor is undone
+  if (b.paidPts) s.pp = b.paidPts;
+  if (b.paidFree) s.pf = 1;
   return JSON.stringify(s);
 }
 
@@ -55,6 +57,17 @@ function apply(w: World, x: number, y: number, state: State) {
     if (!tool) return;
     b = w.place(tool, x, y, s.d, s.i, true);
     if (!b) return;
+    if (w.mode === 'survival' && w.survival && tool !== 'belt') {
+      if (s.pf) {
+        const curFree = w.survival.freeUses[tool] ?? 0;
+        if (curFree > 0) { w.survival.freeUses[tool] = curFree - 1; b.paidFree = true; b.paidPts = 0; }
+        else { const cost = w.toolCost(tool); w.survival.points = Math.max(0, w.survival.points - cost); b.paidPts = cost; b.paidFree = false; }
+      } else if (s.pp && s.pp > 0) {
+        w.survival.points = Math.max(0, w.survival.points - s.pp);
+        b.paidPts = s.pp;
+        b.paidFree = false;
+      }
+    }
   }
   b.mode = s.m ?? 0;
   b.blocked = false;
