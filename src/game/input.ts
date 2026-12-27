@@ -49,6 +49,7 @@ export interface InputHooks {
   onTouch?(): void;       // v1.2: a finger touched the board (show the touch buttons)
 }
 
+
 export interface EscInfo { splash: boolean; level: boolean; modal: boolean; panel: boolean }
 export type EscAction = 'none' | 'closeModal' | 'deselect' | 'closePanel' | 'openSettings';
 /**
@@ -109,6 +110,8 @@ export class Input {
   private px = 0;
   private py = 0;
   private keys = new Set<string>();
+  /** v1.3.1: Survival pause cover is up — board hotkeys (tools, undo, rotate, delete…) are ignored. */
+  boardHidden = false;
   private downX = 0;
   private downY = 0;
   /** Mode for the next Subtractor / Combine / Exponent / +1−1 you place (T while one is armed). */
@@ -395,6 +398,7 @@ export class Input {
       return;
     }
     if (this.hooks.isModalOpen()) return;
+    if (this.boardHidden && !(k === ' ' || k === 'p')) return; // v1.3.1: Survival pause cover hides the board
     if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) {
       e.preventDefault();
       if (k === 'y' || e.shiftKey) this.redo(); else this.undo();

@@ -33,7 +33,7 @@ describe('1.1 tools', () => {
   });
   it('toolbar order and keys: 1 Stream … 0 Mirror, M Exponent, N Negate, B +1/−1, V Sum', () => {
     expect(TOOL_ORDER.map((t) => `${TOOL_INFO[t].key} ${TOOL_INFO[t].label}`)).toEqual([
-      '1 STREAM', '2 ADD', '3 MULTIPLY', '4 SUBTRACT', '5 SPLITTER', '6 EXPONENT', '7 WORMHOLE', '8 COMBINE', '9 REPEATER', '0 MIRROR',
+      '1 STREAM', '2 ADD', '3 MULTIPLY', '4 SUBTRACT', '5 SPLITTER', '6 REPEATER', '7 WORMHOLE', '8 COMBINE', '9 MIRROR', '0 EXPONENT',
       'M FACTORIAL', 'N NEGATE', 'B +1 / −1', 'V SUM']);
   });
   it('Exponent: two inputs, A^B, T swaps; cap and waiting', () => {
@@ -339,7 +339,7 @@ describe('1.1 privacy page', () => {
 });
 
 describe('1.1 version and privacy of the source', () => {
-  it('version 1.2.2 (bumped by later builds)', () => { expect(pkg.version).toBe('1.3.0'); });
+  it('version 1.2.2 (bumped by later builds)', () => { expect(pkg.version).toBe('1.3.1'); });
   it('no personal names anywhere in the shipped source, data or public files', async () => {
     const fs = await node('node:fs');
     const pathM = await node('node:path');

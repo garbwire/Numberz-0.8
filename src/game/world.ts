@@ -92,18 +92,18 @@ export const TOOL_INFO: Record<ToolId, { type: BType; label: string; key: string
   adder: { type: 'adder', label: 'ADD', key: '2', desc: 'Adds up to 3 inputs.' },
   multiplier: { type: 'multiplier', label: 'MULTIPLY', key: '3', desc: 'Multiply 2 inputs.' },
   root: { type: 'root', label: 'SUM', key: 'V', desc: 'Sum digits to one: 99 → 18 → 9.' },
-  mirror: { type: 'mirror', label: 'MIRROR', key: '0', desc: 'Reverses digits: 37 → 73.' },
+  mirror: { type: 'mirror', label: 'MIRROR', key: '9', desc: 'Reverses digits: 37 → 73.' },
   splitter: { type: 'splitter', label: 'SPLITTER', key: '5', desc: 'Splits a stream into 2 or 3.' },
   wormhole: { type: 'wormin', label: 'WORMHOLE', key: '7', desc: 'Cross streams (1–4 spaces)' },
   incdec: { type: 'incdec', label: '+1 / −1', key: 'B', desc: 'Adds 1 (T: subtracts 1).' },
   subtractor: { type: 'subtractor', label: 'SUBTRACT', key: '4', desc: 'Subtract 2 inputs (swap input with T).' },
-  repeater: { type: 'repeater', label: 'REPEATER', key: '9', desc: 'Increase stream rate. (Glitched numbers stay raw).' },
+  repeater: { type: 'repeater', label: 'REPEATER', key: '6', desc: 'Increase stream rate. (Glitched numbers stay raw).' },
   negate: { type: 'negate', label: 'NEGATE', key: 'N', desc: 'Convert input to negative.' },
   factorial: { type: 'factorial', label: 'FACTORIAL', key: 'M', desc: 'n!: 4 → 24 (4 × 3 × 2 × 1). 0! = 1.' },
   combine: { type: 'combine', label: 'COMBINE', key: '8', desc: 'Joins digits: 4, 7 → 47. T flips the order.' },
-  exponent: { type: 'exponent', label: 'EXPONENT', key: '6', desc: 'A^B: 5, 2 → 25. T swaps A and B (→ 32).' },
+  exponent: { type: 'exponent', label: 'EXPONENT', key: '0', desc: 'A^B: 5, 2 → 25. T swaps A and B (→ 32).' },
 };
-export const TOOL_ORDER: ToolId[] = ['belt', 'adder', 'multiplier', 'subtractor', 'splitter', 'exponent', 'wormhole', 'combine', 'repeater', 'mirror',
+export const TOOL_ORDER: ToolId[] = ['belt', 'adder', 'multiplier', 'subtractor', 'splitter', 'repeater', 'wormhole', 'combine', 'mirror', 'exponent',
   'factorial', 'negate', 'incdec', 'root'];
 
 /** Where a tool / upgrade comes from: 'start', 'L1' (Stage 1 Level 1), or a corner tier. */
@@ -285,6 +285,12 @@ export class World {
     if (!choice) return null;
     applyDraftChoice(s, choice);
     this.refreshUnlocks();
+    // v1.3.1: the final goal's draft opens after the wave's power-up hold; picking it then shows the wave result
+    if (this.stageComplete) {
+      if (s.wave6Won) this.events.push({ kind: 'survivalComplete' });
+      else this.events.push({ kind: 'stage', stage: this.stage });
+      return choice;
+    }
     // Unlock and generate the next goal if one remains on this wave
     if (this.reached + 1 < this.goals.length && this.scored[this.reached]) {
       const wells: WellSpot[] = [];
@@ -310,6 +316,7 @@ export class World {
     if (enterEndless) s.endless = true;
     s.wave6Won = false;
     s.pendingDraft = null;
+    s.deferredDraft = false;
     this.setupSurvival(s);
   }
 
@@ -737,7 +744,9 @@ export class World {
     if (this.mode === 'survival' && this.survival) {
       const s = this.survival;
       if (s.gameOver || s.wave6Won || s.pendingDraft) return;
-      s.clockSec = Math.max(0, s.clockSec - DT);
+      // v1.3.1: once every goal is live, the 5 s CPU power-up hold never costs Survival time
+      const powerUp = this.goals.length > 0 && this.current === -1 && !this.stageComplete;
+      if (!powerUp) s.clockSec = Math.max(0, s.clockSec - DT);
       if (s.clockSec <= 0) {
         s.gameOver = true;
         this.events.push({ kind: 'survivalOver' });
@@ -1188,9 +1197,14 @@ export class World {
           s.points += spec.pointBonus;
           s.clockSec += spec.timeBonus;
           s.goalsCleared++;
-          const choices = generateDraftChoices(s, this.seed);
-          s.pendingDraft = choices;
-          this.events.push({ kind: 'draft', choices, bonusPts: spec.pointBonus, bonusSec: spec.timeBonus });
+          if (i === this.goals.length - 1 && this.liveNow.every(Boolean)) {
+            // v1.3.1: final goal of the wave — let the uninterrupted 5 s CPU power-up finish before the draft
+            s.deferredDraft = true;
+          } else {
+            const choices = generateDraftChoices(s, this.seed);
+            s.pendingDraft = choices;
+            this.events.push({ kind: 'draft', choices, bonusPts: spec.pointBonus, bonusSec: spec.timeBonus });
+          }
         }
       }
     }
@@ -1216,8 +1230,17 @@ export class World {
       if (this.holdTicks >= STAGE_HOLD * TICK_HZ) {
         this.stageComplete = true;
         if (this.mode === 'survival' && this.survival) {
-          this.survival.wavesCleared = Math.max(this.survival.wavesCleared, this.survival.wave);
-          if (this.survival.wave === 6 && !this.survival.endless) {
+          const s = this.survival;
+          s.wavesCleared = Math.max(s.wavesCleared, s.wave);
+          if (s.deferredDraft) {
+            // v1.3.1: power-up finished — now open the final goal's draft; the wave result follows the pick
+            s.deferredDraft = false;
+            if (s.wave === 6 && !s.endless) s.wave6Won = true;
+            const spec = waveSpec(s.wave);
+            const choices = generateDraftChoices(s, this.seed);
+            s.pendingDraft = choices;
+            this.events.push({ kind: 'draft', choices, bonusPts: spec.pointBonus, bonusSec: spec.timeBonus });
+          } else if (this.survival.wave === 6 && !this.survival.endless) {
             this.survival.wave6Won = true;
             this.events.push({ kind: 'survivalComplete' });
           } else {

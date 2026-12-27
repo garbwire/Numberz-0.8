@@ -110,27 +110,27 @@ describe('1.3 Survival Mode — economy & placement', () => {
     w.place('multiplier', 26, 25, 1);
     hist.commit(w);
     expect(w.freeCount('adder')).toBe(0);
-    expect(w.survival!.points).toBe(10);
+    expect(w.survival!.points).toBe(8);
 
     // Undo refunds both
     hist.undo(w);
     expect(w.freeCount('adder')).toBe(1);
-    expect(w.survival!.points).toBe(12);
+    expect(w.survival!.points).toBe(10);
 
     // Redo charges both back
     hist.redo(w);
     expect(w.freeCount('adder')).toBe(0);
-    expect(w.survival!.points).toBe(10);
+    expect(w.survival!.points).toBe(8);
 
     // Clear floor refunds all; undo restores and re-charges
     hist.begin(w);
     w.clearFloor();
     hist.commit(w);
     expect(w.freeCount('adder')).toBe(1);
-    expect(w.survival!.points).toBe(12);
+    expect(w.survival!.points).toBe(10);
     hist.undo(w);
     expect(w.freeCount('adder')).toBe(0);
-    expect(w.survival!.points).toBe(10);
+    expect(w.survival!.points).toBe(8);
   });
 
   it('nextSurvivalWave clears floor, refunds all spent points & free charges, and keeps unlocks/discounts/clock', () => {
@@ -144,13 +144,13 @@ describe('1.3 Survival Mode — economy & placement', () => {
     w.place('mirror', 25, 25, 1);     // spends 3 pts -> 9 left
     w.place('adder', 26, 25, 1);      // spends 1 free -> 1 left
     w.place('multiplier', 27, 25, 1); // spends 2 pts -> 7 left
-    expect(w.survival!.points).toBe(7);
+    expect(w.survival!.points).toBe(5);
 
     w.nextSurvivalWave();
     expect(w.stage).toBe(2);
     expect(w.hub.size).toBe(4);
     expect(w.goals.length).toBe(8);
-    expect(w.survival!.points).toBe(12);          // all 5 spent pts refunded
+    expect(w.survival!.points).toBe(10);          // all 5 spent pts refunded
     expect(w.freeCount('adder')).toBe(2);         // free use refunded
     expect(w.isUnlocked('mirror')).toBe(true);    // unlock carried over
     expect(w.toolCost('mirror')).toBe(3);         // discount carried over
@@ -197,7 +197,7 @@ describe('1.3 Survival Mode — waves, draft, solvability, clock & saves', () =>
     }
     const s2 = createSurvivalState();
     applyDraftChoice(s2, { id: 'p', kind: 'points', rarity: 'rare', amount: 5, title: '+5 POINTS', desc: '' });
-    expect(s2.points).toBe(17);
+    expect(s2.points).toBe(15);
     applyDraftChoice(s2, { id: 'f', kind: 'free', rarity: 'epic', tool: 'adder', amount: 3, title: '', desc: '' });
     expect(s2.freeUses.adder).toBe(3);
     applyDraftChoice(s2, { id: 'd', kind: 'discount', rarity: 'epic', tool: 'multiplier', fraction: 0.5, label: '1/2 OFF', fromCost: 2, toCost: 1, title: '', desc: '' });
@@ -286,7 +286,7 @@ describe('1.3 Survival Mode — waves, draft, solvability, clock & saves', () =>
     expect(data.mode).toBe('survival');
     const w2 = deserialize(data, new Camera());
     expect(w2.mode).toBe('survival');
-    expect(w2.survival!.points).toBe(9);
+    expect(w2.survival!.points).toBe(7);
     expect(w2.freeCount('adder')).toBe(1);
     expect(w2.toolCost('mirror')).toBe(3);
     expect(w2.get(25, 25)!.paidFree).toBe(true);
@@ -296,7 +296,7 @@ describe('1.3 Survival Mode — waves, draft, solvability, clock & saves', () =>
     // Phone goal bar includes survival clock & pts
     const bar = goalBarInfo(w2, 3, 5);
     expect(bar.label).toBe('WAVE 1');
-    expect(bar.pts).toBe(9);
+    expect(bar.pts).toBe(7);
     expect(bar.clock).toBe('1:39');
 
     // Personal best (with mocked localStorage if needed)
@@ -332,13 +332,13 @@ describe('1.3 Exponent/Factorial swap, victory screens & version', () => {
     expect(bl[0]).toMatchObject({ target: 25, count: 5, unlocks: ['exponent'] });
     expect(bl[1]).toMatchObject({ target: 81, count: 10, unlocks: ['combine'] });
     expect(bl[2]).toMatchObject({ target: 97, count: 15, unlocks: ['factorial'] });
-    expect(TOOL_ORDER[5]).toBe('exponent');
+    expect(TOOL_ORDER[5]).toBe('repeater');
     expect(TOOL_ORDER[10]).toBe('factorial');
-    expect(TOOL_INFO.exponent.key).toBe('6');
+    expect(TOOL_INFO.exponent.key).toBe('0');
     expect(TOOL_INFO.factorial.key).toBe('M');
     expect(ALL_UNLOCKS.indexOf('exponent')).toBeLessThan(ALL_UNLOCKS.indexOf('factorial'));
     const hud = await src('src/ui/hud.ts');
-    expect(hud).toContain('6 Exponent · 7 Wormhole');
+    expect(hud).toContain('6 Repeater · 7 Wormhole · 8 Combine · 9 Mirror · 0 Exponent');
     expect(hud).toContain('M Factorial · N Negate');
   });
 
@@ -349,10 +349,10 @@ describe('1.3 Exponent/Factorial swap, victory screens & version', () => {
     expect(hud).toContain('Survival Mode');
   });
 
-  it('version 1.3.0, BUILD 1.3, saves still v10', async () => {
-    expect(pkg.version).toBe('1.3.0');
+  it('version 1.3.1, BUILD 1.3.1, saves still v10', async () => {
+    expect(pkg.version).toBe('1.3.1');
     const hud = await src('src/ui/hud.ts');
-    expect(hud.split('Math Matrix // BUILD 1.3').length - 1).toBe(2);
+    expect(hud.split('Math Matrix // BUILD 1.3.1').length - 1).toBe(2);
     expect(serialize(new World(1), new Camera()).version).toBe(10);
   });
 });

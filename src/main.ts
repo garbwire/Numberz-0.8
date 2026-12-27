@@ -15,7 +15,7 @@ import { Rain } from './game/rain';
 import { arrowSeen, fmt, render, type Highlight, type ViewState } from './game/render';
 import { GameAudio, type Sfx } from './game/audio';
 import type { GameMode, ToolId } from './game/types';
-import { loadSurvivalBest, recordSurvivalBest, waveSpec } from './game/survival';
+import { loadSurvivalBest, recordSurvivalBest, SURVIVAL_START_POINTS, waveSpec } from './game/survival';
 import { loadSettings, saveSettings } from './game/settings';
 import { clearSave, lastMigration, lastMode, loadGame, peekSave, saveGame, setLastMode, takeOldSave } from './game/save';
 import { CORNER_SHORT, DT, HAS_MODE, ONE_IN, TICK_HZ, TOOL_INFO, TOOL_ORDER, TWO_IN, UPGRADES, World, tierLabel } from './game/world';
@@ -56,6 +56,25 @@ let world = (forcedSeed === undefined ? loadGame(camera, lastMode()) ?? (lastMod
 if (forcedSeed !== undefined) { settings.seenTipL1 = false; settings.seenTipL2 = false; }
 let dirty = false;
 let paused = false;
+/** v1.3.1: pause / resume (ignored while a Survival draft or end screen is up, which must be answered first). */
+function togglePause() {
+  paused = !paused;
+  syncSurvivalCover();
+}
+/**
+ * v1.3.1: Survival Mode hides the board behind an opaque cover while paused, and while Settings is open
+ * (Settings does not stop the game elsewhere, but in Survival it would otherwise be a free look at the board).
+ * Draft / wave / victory / game-over screens and the title screen already cover the board themselves.
+ */
+function syncSurvivalCover() {
+  const surv = world.mode === 'survival' && !hud.splashOpen;
+  const k = hud.overlayName;
+  // screens that already hide the board themselves: draft, wave / stage clear, victory, game over, title
+  const ownScreen = hud.splashOpen || k === 'draft' || k === 'level' || k === 'survwin' || k === 'survover';
+  const show = surv && !ownScreen && (paused || k === 'settings');
+  hud.setSurvivalCover(show, paused);
+  input.boardHidden = show;
+}
 let dpr = 1;
 let lastDeliveryTick = -9999;
 let lastDelivered = world.totalDelivered;
@@ -75,7 +94,7 @@ let navZoomed = false;
 const hud = new Hud(document.getElementById('hud')!, {
   selectTool: (t) => input.selectTool(t),
   toggleDelete: () => input.toggleDelete(),
-  togglePause: () => { paused = !paused; },
+  togglePause: () => togglePause(),
   clearFloor: () => { input.history.begin(world); world.clearFloor(); input.history.commit(world); onEdit(); hud.toast('BOARD CLEARED · CTRL+Z UNDOES'); },
   resetSave: () => resetGame(),
   nextStage: () => startNextStage(),
@@ -108,7 +127,7 @@ hud.setUiScale(settings.uiScale);
 const input = new Input(canvas, camera, () => world, {
   onEdit: () => onEdit(),
   onDenied: (msg) => { deniedMsg = msg; deniedUntil = performance.now() + 2800; sfx('error'); },
-  togglePause: () => { paused = !paused; },
+  togglePause: () => togglePause(),
   toggleHelp: () => hud.toggleHelp(),
   closeOverlays: () => hud.closeOverlay(),
   isModalOpen: () => hud.modalOpen,
@@ -286,15 +305,15 @@ function enterGame() {
       hud.showSurvivalOver(world, best, isNewBest, () => startSurvival(true), () => hud.showSplash());
       return;
     }
+    if (world.survival.pendingDraft) {
+      const spec = waveSpec(world.survival.wave);
+      openPendingDraft(spec.pointBonus, spec.timeBonus);
+      return;
+    }
     if (world.survival.wave6Won) {
       paused = true;
       const { best, isNewBest } = recordSurvivalBest(world.survival.wavesCleared, world.survival.goalsCleared, true);
       hud.showSurvivalComplete(world, best, isNewBest, () => startNextSurvivalWave(true), () => hud.showSplash());
-      return;
-    }
-    if (world.survival.pendingDraft) {
-      const spec = waveSpec(world.survival.wave);
-      openPendingDraft(spec.pointBonus, spec.timeBonus);
       return;
     }
     if (world.stageComplete) {
@@ -338,7 +357,7 @@ function startSurvival(fresh: boolean) {
   startDrawout([...world.buildings].filter((b) => b.type === 'well'));
   autosave(true);
   startupSound();
-  hud.toast(`SURVIVAL · WAVE 1 · 12 PTS · 2:30 CLOCK`, 'cyan');
+  hud.toast(`SURVIVAL · WAVE 1 · ${SURVIVAL_START_POINTS} PTS · 2:30 CLOCK`, 'cyan');
 }
 
 function startNextSurvivalWave(enterEndless: boolean) {
@@ -696,6 +715,7 @@ function frame(t: number) {
   }
   if (world.totalDelivered !== lastDelivered) { if (world.totalDelivered > lastDelivered) lastDeliveryTick = world.tick; lastDelivered = world.totalDelivered; dirty = true; }
   handleEvents();
+  syncSurvivalCover();
   const hlBoard = updateHighlights();
   // ---- the drawing
   rain.update(realDt, settings);

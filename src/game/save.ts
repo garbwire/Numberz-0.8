@@ -37,7 +37,7 @@ import { parFor } from './score';
 import type { Camera } from './camera';
 import { leftOf, opposite, rightOf, type Dir } from './dirs';
 import type { BType, GameMode, ToolId } from './types';
-import { createSurvivalState, SURVIVAL_STARTER_TOOLS, type SurvivalState } from './survival';
+import { createSurvivalState, SURVIVAL_BASE_COST, SURVIVAL_STARTER_TOOLS, SURVIVAL_TOOL_NAMES, type DraftChoice, type SurvivalState } from './survival';
 import { DEFAULT_SANDBOX, LAST_STAGE, STAGES, type SandboxConfig } from './board';
 import { ALL_UNLOCKS, RETIRED_TYPES, TOOL_ORDER, TOOL_INFO, World } from './world';
 
@@ -112,6 +112,23 @@ const isInt = (n: unknown, lo: number, hi: number): n is number => typeof n === 
 const isDir = (n: unknown): n is Dir => isInt(n, 0, 3);
 const isNum = (n: unknown): n is number => isInt(n, -9999, 9999);
 
+/** v1.3.1: an old v1.3 fractional discount card (1/4, 1/3, 1/2 OFF) saved mid-draft becomes a flat −N pt card. */
+function cleanDraftChoice(c: DraftChoice): DraftChoice {
+  if (!c || typeof c !== 'object' || c.kind !== 'discount') return c;
+  const d = c as Extract<DraftChoice, { kind: 'discount' }>;
+  if (d.amount === 1 || d.amount === 2 || d.amount === 3) return d;
+  const from = typeof d.fromCost === 'number' ? d.fromCost : SURVIVAL_BASE_COST[d.tool] ?? 1;
+  const to = typeof d.toCost === 'number' && d.toCost >= 1 ? Math.floor(d.toCost)
+    : typeof d.fraction === 'number' ? Math.max(1, Math.floor(from * (1 - d.fraction))) : Math.max(1, from - 1);
+  const amount = Math.min(3, Math.max(1, from - to)) as 1 | 2 | 3;
+  const name = (SURVIVAL_TOOL_NAMES[d.tool] ?? String(d.tool)).toUpperCase();
+  return {
+    id: d.id, kind: 'discount', rarity: d.rarity, tool: d.tool, amount, fromCost: from, toCost: to,
+    title: `−${amount} PT${amount === 1 ? '' : 'S'} ${name}`,
+    desc: `Permanent discount: ${from} → ${to} pt${to === 1 ? '' : 's'}.`,
+  };
+}
+
 function cleanSurvival(c: unknown): SurvivalState {
   const base = createSurvivalState();
   const o = (c && typeof c === 'object' ? c : {}) as Partial<SurvivalState>;
@@ -120,7 +137,12 @@ function cleanSurvival(c: unknown): SurvivalState {
   if (!unlocked.includes('belt')) unlocked.unshift('belt');
   const discounts: Partial<Record<ToolId, number>> = {};
   if (o.discounts && typeof o.discounts === 'object') {
-    for (const [k, v] of Object.entries(o.discounts)) if (validTool(k) && isInt(v, 1, 20)) discounts[k] = v;
+    for (const [k, v] of Object.entries(o.discounts)) {
+      if (!validTool(k) || typeof v !== 'number' || !Number.isFinite(v)) continue;
+      if (isInt(v, 1, 20)) discounts[k] = v;
+      // v1.3 fractional "fraction off" value (should not occur, but stay safe): convert to a whole-point cost
+      else if (v > 0 && v < 1) discounts[k] = Math.max(1, Math.floor((SURVIVAL_BASE_COST[k] ?? 1) * (1 - v)));
+    }
   }
   const freeUses: Partial<Record<ToolId, number>> = {};
   if (o.freeUses && typeof o.freeUses === 'object') {
@@ -138,8 +160,9 @@ function cleanSurvival(c: unknown): SurvivalState {
     endless: o.endless === true,
     wave6Won: o.wave6Won === true,
     gameOver: o.gameOver === true,
-    pendingDraft: Array.isArray(o.pendingDraft) && o.pendingDraft.length === 3 ? o.pendingDraft : null,
+    pendingDraft: Array.isArray(o.pendingDraft) && o.pendingDraft.length === 3 ? o.pendingDraft.map(cleanDraftChoice) : null,
     draftStep: isInt(o.draftStep, 0, 999999) ? o.draftStep : 0,
+    deferredDraft: o.deferredDraft === true,
   };
 }
 

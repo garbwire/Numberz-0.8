@@ -9,7 +9,7 @@ import { BIG_CAP, EXTREME_CAP, STORY_CAP, clampNum } from './numbers';
 import * as TM from './toolmath';
 import type { ToolId } from './types';
 
-export const SURVIVAL_START_POINTS = 12;
+export const SURVIVAL_START_POINTS = 10; // v1.3.1: was 12
 export const SURVIVAL_START_CLOCK = 150; // 2:30
 export const SURVIVAL_BEST_KEY = 'numberz.survival.best.v1';
 
@@ -76,14 +76,14 @@ export function waveSpec(wave: number): WaveSpec {
   switch (w) {
     case 1: return { wave: 1, hub: 3, goals: 4, wells: 12, cap: STORY_CAP, negatives: false, timeBonus: 60, pointBonus: 4 };
     case 2: return { wave: 2, hub: 4, goals: 8, wells: 16, cap: STORY_CAP, negatives: false, timeBonus: 55, pointBonus: 4 };
-    case 3: return { wave: 3, hub: 5, goals: 12, wells: 20, cap: BIG_CAP, negatives: false, timeBonus: 50, pointBonus: 5 };
-    case 4: return { wave: 4, hub: 6, goals: 16, wells: 24, cap: EXTREME_CAP, negatives: false, timeBonus: 48, pointBonus: 5 };
-    case 5: return { wave: 5, hub: 7, goals: 20, wells: 28, cap: EXTREME_CAP, negatives: true, timeBonus: 45, pointBonus: 6 };
-    case 6: return { wave: 6, hub: 8, goals: 24, wells: 32, cap: EXTREME_CAP, negatives: true, timeBonus: 45, pointBonus: 6 };
+    case 3: return { wave: 3, hub: 5, goals: 12, wells: 20, cap: BIG_CAP, negatives: false, timeBonus: 50, pointBonus: 4 };
+    case 4: return { wave: 4, hub: 6, goals: 16, wells: 24, cap: EXTREME_CAP, negatives: false, timeBonus: 48, pointBonus: 4 };
+    case 5: return { wave: 5, hub: 7, goals: 20, wells: 28, cap: EXTREME_CAP, negatives: true, timeBonus: 45, pointBonus: 4 };
+    case 6: return { wave: 6, hub: 8, goals: 24, wells: 32, cap: EXTREME_CAP, negatives: true, timeBonus: 45, pointBonus: 4 };
     default: {
       // Wave 7+ (Endless): 8x8 CPU, 24 goals, max 9999, negatives ON, shrinking time bonus (floor 15s)
       const timeBonus = Math.max(15, 45 - (w - 6) * 5);
-      const pointBonus = Math.min(8, 6 + Math.floor((w - 5) / 2));
+      const pointBonus = 4; // v1.3.1: +4 pts per goal on every wave
       return { wave: w, hub: 8, goals: 24, wells: 32, cap: EXTREME_CAP, negatives: true, timeBonus, pointBonus };
     }
   }
@@ -93,7 +93,8 @@ export type DraftRarity = 'common' | 'rare' | 'epic';
 
 export type DraftChoice =
   | { id: string; kind: 'free'; rarity: DraftRarity; tool: ToolId; amount: 1 | 2 | 3; title: string; desc: string }
-  | { id: string; kind: 'discount'; rarity: DraftRarity; tool: ToolId; fraction: number; label: '1/4 OFF' | '1/3 OFF' | '1/2 OFF'; fromCost: number; toCost: number; title: string; desc: string }
+  | { id: string; kind: 'discount'; rarity: DraftRarity; tool: ToolId; amount?: 1 | 2 | 3; fromCost: number; toCost: number; title: string; desc: string;
+      /** v1.3 only: old fractional discount cards (1/4, 1/3, 1/2 OFF) saved mid-draft. */ fraction?: number; label?: string }
   | { id: string; kind: 'points'; rarity: DraftRarity; amount: 3 | 5 | 8; title: string; desc: string }
   | { id: string; kind: 'unlock'; rarity: DraftRarity; tool: ToolId; cost: number; title: string; desc: string };
 
@@ -111,6 +112,8 @@ export interface SurvivalState {
   gameOver: boolean;
   pendingDraft: DraftChoice[] | null;
   draftStep: number;
+  /** v1.3.1: the final goal of the wave went live; its draft waits until the 5 s CPU power-up hold has finished. */
+  deferredDraft?: boolean;
 }
 
 export function createSurvivalState(): SurvivalState {
@@ -131,11 +134,18 @@ export function createSurvivalState(): SurvivalState {
   };
 }
 
-/** Current point cost of a tool (respecting any active discount, minimum 1 for non-belt tools). */
+/**
+ * Current point cost of a tool (respecting any active discount, minimum 1 for non-belt tools).
+ * discounts[tool] is the discounted whole-point cost. v1.3 saves could only hold whole costs too, but a stray
+ * old fractional value (0 < v < 1, an old "fraction off") is read as that fraction off the base cost.
+ */
 export function toolCost(s: SurvivalState, tool: ToolId): number {
   if (tool === 'belt') return 0;
   const disc = s.discounts[tool];
-  if (typeof disc === 'number' && disc >= 1) return Math.floor(disc);
+  if (typeof disc === 'number' && Number.isFinite(disc)) {
+    if (disc >= 1) return Math.max(1, Math.floor(disc));
+    if (disc > 0) return discountCost(SURVIVAL_BASE_COST[tool] ?? 1, disc);
+  }
   return SURVIVAL_BASE_COST[tool] ?? 1;
 }
 
@@ -145,9 +155,14 @@ export function freeCount(s: SurvivalState, tool: ToolId): number {
   return Math.max(0, Math.floor(s.freeUses[tool] ?? 0));
 }
 
-/** Apply a discount fraction (1/4, 1/3, or 1/2) floored with minimum 1 pt. */
+/** Old v1.3 fractional discount (1/4, 1/3, or 1/2 off) floored with minimum 1 pt. Kept for loading old saves. */
 export function discountCost(cost: number, fraction: number): number {
   return Math.max(1, Math.floor(cost * (1 - fraction)));
+}
+
+/** Flat whole-point discount of a rarity (v1.3.1): Common −1, Rare −2, Epic −3. */
+export function discountAmount(rarity: DraftRarity): 1 | 2 | 3 {
+  return rarity === 'common' ? 1 : rarity === 'rare' ? 2 : 3;
 }
 
 /** Format countdown clock as M:SS (e.g. 2:30, 0:09). */
@@ -183,7 +198,7 @@ function pickRarity(r: () => number): DraftRarity {
 /**
  * Generate 3 distinct random draft choices drawn from:
  *  - Free tool uses (x1 common, x2 rare, x3 epic) for an unlocked non-belt tool
- *  - Discount (1/4 off common, 1/3 off rare, 1/2 off epic) for an unlocked tool costing >= 2 pts
+ *  - Discount (−1 pt common on tools costing >= 2, −2 pts rare on >= 3, −3 pts epic on >= 4) for one unlocked tool
  *  - Points (+3 common, +5 rare, +8 epic)
  *  - New Tool (unlock one locked 3+ pt tool, while locked tools remain)
  */
@@ -217,14 +232,14 @@ export function generateDraftChoices(s: SurvivalState, seed: number): DraftChoic
       };
     }
     if (kind === 'discount') {
-      const pool = discountable.filter((t) => !usedTools.has(t));
+      // v1.3.1: flat whole-point discounts on one specific unlocked tool; a −N pt card needs a tool costing >= N+1 pts
+      const rarity = pickRarity(r);
+      const amount = discountAmount(rarity);
+      const pool = discountable.filter((t) => !usedTools.has(t) && toolCost(s, t) >= amount + 1);
       if (!pool.length) return null;
       const tool = pool[Math.floor(r() * pool.length)];
       const fromCost = toolCost(s, tool);
-      const rarity = pickRarity(r);
-      const [fraction, label]: [number, '1/4 OFF' | '1/3 OFF' | '1/2 OFF'] =
-        rarity === 'common' ? [0.25, '1/4 OFF'] : rarity === 'rare' ? [1 / 3, '1/3 OFF'] : [0.5, '1/2 OFF'];
-      const toCost = discountCost(fromCost, fraction);
+      const toCost = Math.max(1, fromCost - amount);
       if (toCost >= fromCost) return null;
       const name = SURVIVAL_TOOL_NAMES[tool];
       return {
@@ -232,11 +247,10 @@ export function generateDraftChoices(s: SurvivalState, seed: number): DraftChoic
         kind: 'discount',
         rarity,
         tool,
-        fraction,
-        label,
+        amount,
         fromCost,
         toCost,
-        title: `${label} ${name.toUpperCase()}`,
+        title: `−${amount} PT${amount === 1 ? '' : 'S'} ${name.toUpperCase()}`,
         desc: `Permanent discount: ${fromCost} → ${toCost} pt${toCost === 1 ? '' : 's'}.`,
       };
     }
@@ -315,7 +329,12 @@ export function applyDraftChoice(s: SurvivalState, choice: DraftChoice): void {
     s.freeUses[choice.tool] = freeCount(s, choice.tool) + choice.amount;
   } else if (choice.kind === 'discount') {
     const cur = toolCost(s, choice.tool);
-    s.discounts[choice.tool] = Math.min(cur, choice.toCost);
+    let to = choice.toCost;
+    if (typeof to !== 'number' || !Number.isFinite(to)) {
+      // old v1.3 fractional card: turn the fraction into a flat whole-point price
+      to = typeof choice.fraction === 'number' ? discountCost(cur, choice.fraction) : cur - (choice.amount ?? 1);
+    }
+    s.discounts[choice.tool] = Math.max(1, Math.min(cur, Math.floor(to)));
   } else if (choice.kind === 'points') {
     s.points += choice.amount;
   } else if (choice.kind === 'unlock') {
