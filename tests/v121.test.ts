@@ -296,8 +296,8 @@ describe('1.2.1 title screen, welcome tip, version', () => {
   });
   it('version 1.2.2, "Math Matrix // BUILD 1.3", saves still v10', async () => {
     const { readFileSync } = await node('node:fs');
-    expect(pkg.version).toBe('1.3.1');
-    expect(readFileSync('src/ui/hud.ts', 'utf8').match(/Math Matrix \/\/ BUILD 1\.3\.1['<]/g)?.length).toBe(2);
+    expect(pkg.version).toBe('1.3.2');
+    expect(readFileSync('src/ui/hud.ts', 'utf8').match(/Math Matrix \/\/ BUILD 1\.3\.2['<]/g)?.length).toBe(2);
     expect(serialize(new World(5), new Camera()).version).toBe(10);
   });
 });

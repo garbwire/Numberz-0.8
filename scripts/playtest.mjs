@@ -59,7 +59,9 @@ import path from 'node:path';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const outDir = path.resolve(root, '..', 'screenshots');
-mkdirSync(outDir, { recursive: true });
+// v1.3.2: `--no-shots` (or NO_SHOTS=1) runs every check without writing any screenshot
+const NO_SHOTS = process.argv.includes('--no-shots') || process.env.NO_SHOTS === '1';
+if (!NO_SHOTS) mkdirSync(outDir, { recursive: true });
 
 const chromePaths = [process.env.CHROME_PATH, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
   'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);
@@ -224,6 +226,11 @@ console.log('seed', P.seed, P.builds.map((b) => `${b.name}: ${b.routes.filter((r
 // ---------------------------------------------------------------- browser
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox', '--enable-gpu-rasterization', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+if (NO_SHOTS) {
+  // every page (main page, contexts, popups) skips screenshots
+  const proto = Object.getPrototypeOf(page);
+  proto.screenshot = async () => Buffer.alloc(0);
+}
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -236,7 +243,7 @@ const state = () => N(() => {
     cornersOn: w.cornersOn, unlocks: [...w.unlocks], outputs: w.wellOutputs, tool: window.__numberz.input.tool, tip: window.__numberz.hud.tipOpen };
 });
 const tc = (x, y) => N(([x, y]) => window.__numberz.tileCenter(x, y), [x, y]);
-const shot = async (name, keepMouse = false) => { if (!keepMouse) await page.mouse.move(5, 450); await page.waitForTimeout(300); await page.screenshot({ path: path.join(outDir, name) }); console.log('  screenshot', name); };
+const shot = async (name, keepMouse = false) => { if (NO_SHOTS) return; if (!keepMouse) await page.mouse.move(5, 450); await page.waitForTimeout(300); await page.screenshot({ path: path.join(outDir, name) }); console.log('  screenshot', name); };
 const view = (x, y, scale) => N(([x, y, s]) => { const c = window.__numberz.camera; c.x = x; c.y = y; c.scale = s; }, [x, y, scale]);
 const KEYS = { belt: '1', adder: '2', multiplier: '3', subtractor: '4', splitter: '5', repeater: '6', wormhole: '7', combine: '8', mirror: '9', exponent: '0',
   factorial: 'm', negate: 'n', incdec: 'b', root: 'v' };
@@ -326,8 +333,8 @@ await page.waitForTimeout(1200);
 // ---------------------------------------------------------------- 1.2.3: no password; the title screen opens straight on the menu
 const gate = await N(() => { const el = document.querySelector('.splash'); return { pw: !!el?.querySelector('.pw, .gate'), story: !!el?.querySelector('.story') && el.querySelector('.story').offsetParent !== null, sandbox: !!el?.querySelector('.sandbox') && el.querySelector('.sandbox').offsetParent !== null }; });
 check('1.2.3 title screen: no password asked; STORY and SANDBOX are shown straight away', !gate.pw && gate.story && gate.sandbox, JSON.stringify(gate));
-const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.3.1'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
-check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.3.1", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
+const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.3.2'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
+check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.3.2", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
 check('1.0: main menu buttons are all the same width and height', splash.sizes.length >= 3 && splash.sizes.every((b) => b.w === splash.sizes[0].w && b.h === splash.sizes[0].h && b.w >= 300 && b.h >= 60), JSON.stringify(splash.sizes));
 await shot('r11-n02-splash-menu.png');
 // ---------------------------------------------------------------- 1.1.1: looping background video on the title screen
@@ -347,6 +354,7 @@ for (const [w, h, name] of [[1920, 1080, 'r111-title-splash.png'], [1280, 800, '
 }
 await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(300);
 await page.click('.splash .story');   // the first click also starts the sound
+if (await page.$('.splash .menu.choice')) await page.click('.splash .menu.choice .cont');   // v1.3.2: a saved mode opens CONTINUE / NEW GAME / BACK
 await page.waitForTimeout(700);
 let s = await state();
 const vPlay = await vidInfo();
@@ -603,7 +611,9 @@ await page.reload();
 await page.waitForTimeout(1000);
 const contLabel = await N(() => document.querySelector('.splash .story')?.textContent ?? '');
 check('1.2.3: after a reload the title screen shows the menu straight away (no password)', (await N(() => !!document.querySelector('.splash .story') && document.querySelector('.splash .story').offsetParent !== null)));
-await page.click('.splash .story');
+await page.click('.splash .story');   // v1.3.2: a saved story opens CONTINUE / NEW GAME / BACK
+await page.waitForSelector('.splash .menu.choice .cont');
+await page.click('.splash .menu.choice .cont');
 await page.waitForTimeout(400);
 const after = await state();
 check('title screen offers CONTINUE for the saved story', /CONTINUE/.test(contLabel) && /STAGE 2/.test(contLabel), contLabel);
@@ -642,7 +652,7 @@ const folds = await N(() => { const g = document.querySelector('.card.goal'), c 
 check('the corner unlocks have their own fold button (saved); both panels fold to thin bars', folds.goals && folds.corners && folds.ch < 70 && /TIERS/.test(folds.txt) && folds.saved === true, JSON.stringify(folds));
 const fw = await N(() => [document.querySelector('.card.goal'), document.querySelector('.card.side')].map((e) => Math.round(e.getBoundingClientRect().width)));
 check('0.8: folded, the stage goals bar and the corners bar are the same width', Math.abs(fw[0] - fw[1]) <= 1, `goals ${fw[0]}px · corners ${fw[1]}px`);
-await page.screenshot({ path: path.join(outDir, 'r11-n15-folded-panels-same-width.png'), clip: { x: 900, y: 0, width: 540, height: 260 } }); console.log('  screenshot r11-n15-folded-panels-same-width.png');
+await page.screenshot({ path: path.join(outDir, 'r11-n15-folded-panels-same-width.png'), clip: { x: 900, y: 0, width: 540, height: 260 } }); if (!NO_SHOTS) console.log('  screenshot r11-n15-folded-panels-same-width.png');
 await shot('r11-n09-both-panels-folded.png');
 await page.click('.card.side .cfold');
 await page.waitForTimeout(200);
@@ -835,9 +845,9 @@ await shot('r11-11-toolbar-new-order.png', true);
 const tbBox = await N(() => { const r = document.querySelector('.toolbar').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
 await page.mouse.move(5, 450); await page.waitForTimeout(200);
 await page.screenshot({ path: path.join(outDir, 'r11-12-toolbar-closeup-keys.png'), clip: { x: Math.max(0, tbBox.x - 6), y: Math.max(0, tbBox.y - 70), width: Math.min(1440, tbBox.width + 12), height: tbBox.height + 76 } });
-console.log('  screenshot r11-12-toolbar-closeup-keys.png');
+if (!NO_SHOTS) console.log('  screenshot r11-12-toolbar-closeup-keys.png');
 await page.screenshot({ path: path.join(outDir, 'r11-toolbar.png'), clip: { x: Math.max(0, tbBox.x - 6), y: Math.max(0, tbBox.y - 70), width: Math.min(1440, tbBox.width + 12), height: tbBox.height + 76 } });
-console.log('  screenshot r11-toolbar.png');
+if (!NO_SHOTS) console.log('  screenshot r11-toolbar.png');
 // 1.0: STREAM and SUM tooltips
 {
   const streamBtn = await page.locator('.toolbar .tool', { hasText: 'STREAM' }).first();
@@ -1113,6 +1123,7 @@ await page.waitForTimeout(800);
 const vBack = await vidInfo();
 check('1.1.1: back on the title screen (Settings → MAIN MENU) the background video plays again', vBack.videos === 1 && vBack.paused === false, JSON.stringify(vBack));
 await page.click('.splash .sandbox');
+if (await page.$('.splash .menu.choice')) await page.click('.splash .menu.choice .cont');   // v1.3.2: a saved mode opens CONTINUE / NEW GAME / BACK
 await page.waitForSelector('.panel.sandbox');
 const maxBtns = await N(() => [...document.querySelectorAll('.panel.sandbox .seg.big button')].map((b) => b.textContent));
 check('1.1: sandbox MAX NUMBER offers 99, 999 (HARDER) and 9999 (EXTREME)', maxBtns.join('|') === '99|999 (HARDER)|9999 (EXTREME)', maxBtns.join('|'));
@@ -1126,7 +1137,7 @@ await page.click('.panel.sandbox .go');
 await page.waitForTimeout(1100);
 const sbMid = await N(() => ({ d: window.__numberz.drawout, scale: window.__numberz.camera.scale, goals: document.querySelector('.card.goal')?.classList.contains('folded') }));
 await page.mouse.move(5, 450);
-await page.screenshot({ path: path.join(outDir, 'r11-n11-sandbox-drawout-mid.png') }); console.log('  screenshot r11-n11-sandbox-drawout-mid.png');
+await page.screenshot({ path: path.join(outDir, 'r11-n11-sandbox-drawout-mid.png') }); if (!NO_SHOTS) console.log('  screenshot r11-n11-sandbox-drawout-mid.png');
 const sbTotal = sbMid.d ? sbMid.d.cells.reduce((a, c) => a + c.n, 0) : 0;
 check('new sandbox: the camera zooms out to show every glitch and the digits draw themselves (mid-animation)', !!sbMid.d && sbMid.d.strokes >= 21 && sbMid.d.laid > 0 && sbMid.d.laid < sbTotal && sbMid.scale <= 40, JSON.stringify({ strokes: sbMid.d?.strokes, laid: sbMid.d?.laid, total: sbTotal, scale: sbMid.scale }));
 check('a new sandbox starts with the goals folded', sbMid.goals === true);
@@ -1274,12 +1285,13 @@ const menuSB = await N(() => {
   const btns = [...el.querySelectorAll('.menu .btn')];
   const sizes = btns.map((b) => { const r = b.getBoundingClientRect(); return { t: (b.textContent || '').replace(/\s+/g, ' ').trim(), w: Math.round(r.width), h: Math.round(r.height) }; });
   const sandbox = sizes.find((b) => b.t.startsWith('SANDBOX'));
-  const newsb = sizes.find((b) => b.t.startsWith('NEW SANDBOX'));
-  return { sizes, sandbox, newsb, n: sizes.length };
+  const news = sizes.filter((b) => b.t.startsWith('NEW '));
+  const labels = btns.map((b) => (b.childNodes[0]?.textContent || '').trim());
+  return { sizes, sandbox, news, labels, n: sizes.length };
 });
-check('1.0: after a sandbox is saved, the menu offers Continue (with a small info line) and New Sandbox',
-  /CONTINUE/.test(menuSB.sandbox?.t ?? '') && !!menuSB.newsb, JSON.stringify({ sandbox: menuSB.sandbox, newsb: menuSB.newsb }));
-check('1.0: Continue / New Sandbox / Story / Settings buttons share one width and height',
+check('1.3.2: after a sandbox is saved, the menu is 4 buttons (Story / Sandbox / Survival / Settings) with no separate NEW buttons',
+  menuSB.n === 4 && menuSB.labels.join('|') === 'STORY|SANDBOX|SURVIVAL|SETTINGS' && menuSB.news.length === 0 && /CONTINUE/.test(menuSB.sandbox?.t ?? ''), JSON.stringify({ labels: menuSB.labels, sandbox: menuSB.sandbox }));
+check('1.0: the main menu buttons share one width and height',
   menuSB.sizes.length >= 4 && menuSB.sizes.every((b) => b.w === menuSB.sizes[0].w && b.h === menuSB.sizes[0].h), JSON.stringify(menuSB.sizes));
 await shot('r11-01-menu-equal-buttons-sandbox-continue.png');
 await page.reload();
@@ -1287,7 +1299,22 @@ await page.waitForFunction(() => !!window.__numberz);
 await page.waitForTimeout(500);
 const afterReload = await N(() => ({ splash: !!document.querySelector('.splash'), sandbox: document.querySelector('.splash .sandbox')?.textContent ?? '', pw: !!document.querySelector('.splash .pw') }));
 check('1.0: a reload still shows the title screen with Sandbox Continue (no password)', afterReload.splash && !afterReload.pw && /CONTINUE/.test(afterReload.sandbox), JSON.stringify(afterReload));
+await page.click('.splash .sandbox');   // v1.3.2: opens the Sandbox choice panel
+const sbChoice = await N(() => ({ choice: !!document.querySelector('.splash .menu.choice'), btns: [...document.querySelectorAll('.splash .menu .btn')].map((b) => (b.textContent || '').replace(/\s+/g, ' ').trim()) }));
+check('1.3.2: Sandbox with a save opens CONTINUE (detail line) / NEW GAME / BACK', sbChoice.choice && sbChoice.btns.length === 3 && /^CONTINUE/.test(sbChoice.btns[0]) && /\d×\d CPU/.test(sbChoice.btns[0]) && /^NEW GAME/.test(sbChoice.btns[1]) && /^BACK/.test(sbChoice.btns[2]), JSON.stringify(sbChoice));
+await page.keyboard.press('Escape');
+await page.waitForTimeout(150);
+const menuEscBack = await N(() => ({ choice: !!document.querySelector('.splash .menu.choice'), n: document.querySelectorAll('.splash .menu .btn').length, splash: window.__numberz.hud.splashOpen }));
+check('1.3.2: Escape on the choice panel goes back to the 4-button menu', !menuEscBack.choice && menuEscBack.n === 4 && menuEscBack.splash, JSON.stringify(menuEscBack));
 await page.click('.splash .sandbox');
+await page.waitForSelector('.splash .menu.choice .back');
+await page.click('.splash .menu.choice .back');
+await page.waitForTimeout(150);
+const sbBack2 = await N(() => ({ choice: !!document.querySelector('.splash .menu.choice'), n: document.querySelectorAll('.splash .menu .btn').length }));
+check('1.3.2: BACK on the choice panel returns to the 4-button menu', !sbBack2.choice && sbBack2.n === 4, JSON.stringify(sbBack2));
+await page.click('.splash .sandbox');
+await page.waitForSelector('.splash .menu.choice .cont');
+await page.click('.splash .menu.choice .cont');
 await page.waitForTimeout(500);
 const sbRestored = await N(() => ({ seed: window.__numberz.world.seed, hub: window.__numberz.world.hub.size, n: [...window.__numberz.world.buildings].length, mode: window.__numberz.world.mode }));
 check('1.0: Sandbox Continue restores the saved board, settings and glitches', sbRestored.mode === 'sandbox' && sbRestored.seed === sbSnap.seed && sbRestored.hub === sbSnap.hub && sbRestored.n === sbSnap.n, JSON.stringify({ sbSnap, sbRestored }));
@@ -1298,6 +1325,8 @@ await page.waitForTimeout(200);
 await page.click('.panel.settings .mode');
 await page.waitForSelector('.splash');
 await page.click('.splash .story');
+await page.waitForSelector('.splash .menu.choice .cont');
+await page.click('.splash .menu.choice .cont');
 await page.waitForTimeout(300);
 s = await state();
 check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' && s.seed === P.seed);
@@ -1325,7 +1354,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
   const tr = await N(() => { const r = document.querySelector('.topright').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
   await page.mouse.move(5, 450); await page.waitForTimeout(200);
   await page.screenshot({ path: path.join(outDir, 'r11-pause-menu-aligned.png'), clip: { x: Math.max(0, tr.x - 30), y: 0, width: Math.min(1440 - Math.max(0, tr.x - 30), tr.w + 44), height: Math.min(900, tr.y + tr.h + 20) } });
-  console.log('  screenshot r11-pause-menu-aligned.png');
+  if (!NO_SHOTS) console.log('  screenshot r11-pause-menu-aligned.png');
   await shot('r11-pause-menu-aligned-full.png');
   await N(() => window.__numberz.setPaused(false));
 }
@@ -1349,7 +1378,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
   const pTxt = await pp.evaluate(() => document.body.textContent.replace(/\s+/g, ' '));
   check('1.1: /privacy opens the privacy statement (not the game) in the dev server', resp.status() === 200 && /Privacy Statement/.test(pTxt) && /What we collect/.test(pTxt) && !(await pp.evaluate(() => !!document.querySelector('#floor'))), `${resp.status()} ${pTxt.slice(0, 80)}`);
   check('1.1: the privacy page has no contact line, email address or placeholder', !/CONTACT|Email us|@|\[/i.test(pTxt), pTxt.slice(-160));
-  await pp.screenshot({ path: path.join(outDir, 'r11-privacy-page.png'), fullPage: true }); console.log('  screenshot r11-privacy-page.png');
+  await pp.screenshot({ path: path.join(outDir, 'r11-privacy-page.png'), fullPage: true }); if (!NO_SHOTS) console.log('  screenshot r11-privacy-page.png');
   await pp.click('a.back');
   await pp.waitForTimeout(800);
   check('1.1: its BACK link returns to the game', await pp.evaluate(() => !!document.querySelector('#floor')));
@@ -1358,8 +1387,12 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
 
 // ---------------------------------------------------------------- 1.1: a new sandbox with negatives ON in 9999 EXTREME mode
 {
-  await page.click('.splash .newsandbox');
+  await page.click('.splash .sandbox');   // v1.3.2: NEW GAME lives in the Sandbox choice panel
+  await page.waitForSelector('.splash .menu.choice .newgame');
+  await page.click('.splash .menu.choice .newgame');
   await page.waitForTimeout(200);
+  const sbConf = await N(() => document.querySelector('.panel.confirm')?.textContent ?? '');
+  check('1.3.2: NEW GAME over a saved sandbox still asks NEW SANDBOX? before replacing it', /NEW SANDBOX\?/.test(sbConf), sbConf.slice(0, 80));
   await page.click('.panel.confirm .yes');
   await page.waitForSelector('.panel.sandbox');
   await page.click('.panel.sandbox .seg.neg button[data-v="true"]');
@@ -1396,6 +1429,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
     await tp.goto(new URL('/?seed=42', url).href);
     await tp.waitForSelector('.splash .menu');
     await tp.tap('.splash .story');
+    if (await tp.$('.splash .menu.choice')) await tp.tap('.splash .menu.choice .cont');   // v1.3.2: a saved mode opens CONTINUE / NEW GAME / BACK
     await tp.waitForTimeout(700);
     await T(() => document.querySelector('.tipbox .go')?.click());
     await T(() => window.__numberz.skipDrawout());
@@ -1448,7 +1482,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
     check(`1.2 ${tag}: tap a start then an end: a green preview of the stream with a floating ✓ / ✗`,
       free && r1.tool === 'belt' && r1.wp.length === 1 && r2.wp.length === 2 && r2.valid === true && r2.cells === info.pin.y - tail[1] + 1 && r2.shown && r2.okOn && r2.onScreen && r2.h >= 44,
       `${JSON.stringify(r1.wp)} → ${JSON.stringify(r2)}`);
-    await tp.screenshot({ path: path.join(outDir, `r12-${tag}.png`) }); console.log(`  screenshot r12-${tag}.png`);
+    await tp.screenshot({ path: path.join(outDir, `r12-${tag}.png`) }); if (!NO_SHOTS) console.log(`  screenshot r12-${tag}.png`);
     if (vw === 390) {
       // ✗ drops the plan and builds nothing
       const n0 = await T(() => window.__numberz.world.buildings.size);
@@ -1461,7 +1495,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
       await tp.touchscreen.tap(cpu[0], cpu[1]); await tp.waitForTimeout(80);
       await tp.touchscreen.tap(a[0], a[1]); await tp.waitForTimeout(250);
       const bad = await T(() => { const i = window.__numberz.input; const c = i.routeCheck; const ok = document.querySelector('.routeconfirm .ok'); return { valid: c?.valid, reason: c?.reason, dis: ok.disabled, msg: document.querySelector('.status')?.textContent ?? '' }; });
-      await tp.screenshot({ path: path.join(outDir, 'r12-390x844-invalid.png') }); console.log('  screenshot r12-390x844-invalid.png');
+      await tp.screenshot({ path: path.join(outDir, 'r12-390x844-invalid.png') }); if (!NO_SHOTS) console.log('  screenshot r12-390x844-invalid.png');
       check('1.2: an invalid plan (from the CPU) shows red with ✓ disabled and says why', bad.valid === false && bad.dis && /CPU/.test(bad.reason ?? '') , JSON.stringify(bad));
       await tp.tap('.routeconfirm .no');
       // re-plan and ✓: one stream, one undo step
@@ -1472,7 +1506,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
       await tp.waitForTimeout(250);
       const built = await T(([x, y0, y1]) => { const W = window.__numberz.world; let n = 0; for (let y = y0; y <= y1; y++) if (W.get(x, y)?.type === 'belt') n++; return { n, hist: window.__numberz.input.history.size, act: window.__numberz.input.route.active }; }, [info.pin.x, tail[1] + 1, info.pin.y - 1]);
       check('1.2: ✓ builds the whole planned stream as ONE undo step', built.n === info.pin.y - tail[1] - 1 && built.hist === h0 + 1 && !built.act, JSON.stringify({ ...built, h0 }));
-      await tp.screenshot({ path: path.join(outDir, 'r12-390x844-built.png') }); console.log('  screenshot r12-390x844-built.png');
+      await tp.screenshot({ path: path.join(outDir, 'r12-390x844-built.png') }); if (!NO_SHOTS) console.log('  screenshot r12-390x844-built.png');
       await tp.tap('.touchbar .tundo'); await tp.waitForTimeout(200);
       const und = await T(([x, y0, y1]) => { const W = window.__numberz.world; let n = 0; for (let y = y0; y <= y1; y++) if (W.get(x, y)?.type === 'belt' && !W.get(x, y).auto) n++; return n; }, [info.pin.x, tail[1] + 1, info.pin.y - 1]);
       check('1.2: one tap on UNDO takes the whole stream back', und === 0, `${und} left`);
@@ -1531,7 +1565,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
       await tp.waitForTimeout(250);
       const helpTxt = await T(() => document.querySelector('.panel')?.textContent ?? '');
       check('1.2: HOW TO PLAY on a touch device explains the touch controls', /TOUCH/i.test(helpTxt) && /✓/.test(helpTxt) && /[Pp]inch/.test(helpTxt), helpTxt.slice(0, 120));
-      await tp.screenshot({ path: path.join(outDir, 'r12-390x844-help.png') }); console.log('  screenshot r12-390x844-help.png');
+      await tp.screenshot({ path: path.join(outDir, 'r12-390x844-help.png') }); if (!NO_SHOTS) console.log('  screenshot r12-390x844-help.png');
       await cdp.detach();
     }
     check(`1.2 ${tag}: no page errors in the touch run`, terr.length === 0, terr.slice(0, 2).join(' | '));
@@ -1559,6 +1593,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
   };
   const startStory = async (p, T) => {
     await p.tap('.splash .story');
+    if (await p.$('.splash .menu.choice')) await p.tap('.splash .menu.choice .cont');   // v1.3.2: a saved mode opens CONTINUE / NEW GAME / BACK
     await p.waitForTimeout(700);
   };
   const settle = async (p, T) => {
@@ -1575,7 +1610,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
       const fb = parseFloat(el.style.getPropertyValue('--faceb')); const logo = el.querySelector('.logo canvas').getBoundingClientRect(); const sub = el.querySelector('.logosub')?.textContent;
       const menu = el.querySelector('.menu').getBoundingClientRect();
       return { portrait: el.classList.contains('portrait'), bg: cs.backgroundImage.slice(0, 60), fb, logoTop: logo.top, menuB: menu.bottom, menuR: menu.right, menuL: menu.left, sub }; });
-    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.3.1`,
+    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.3.2`,
       ti.portrait && /^linear-gradient/.test(ti.bg) && ti.fb > 40 && ti.fb <= ti.logoTop + 30 && ti.menuB <= vh && ti.menuL >= 0 && ti.menuR <= vw && /BUILD 1\.3/.test(ti.sub ?? ''), JSON.stringify(ti));
     // fresh save: the welcome tip fits the phone and uses touch wording; every popup fits a 360 px screen
     await startStory(p, T);
@@ -1763,6 +1798,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
   {
     const { ctx, p, errs, T } = await openCtx(1280, 800, false, false);
     await p.click('.splash .story');
+    if (await p.$('.splash .menu.choice')) await p.click('.splash .menu.choice .cont');   // v1.3.2: a saved mode opens CONTINUE / NEW GAME / BACK
     await p.waitForTimeout(700);
     await T(() => document.querySelector('.tipbox .go')?.click());
     await settle(p, T);
@@ -1786,6 +1822,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
   await p.goto(new URL('/?seed=42', url).href);
   await p.waitForSelector('.splash .menu');
   await p.click('.splash .story');
+  if (await p.$('.splash .menu.choice')) await p.click('.splash .menu.choice .cont');   // v1.3.2: a saved mode opens CONTINUE / NEW GAME / BACK
   await p.waitForTimeout(600);
   await T(() => { window.__numberz.hud.hideTipBox(); window.__numberz.playSandbox({ hub: 6, wells: 28, tools: 'all', disabled: [], negatives: false, big: false, extreme: false, seed: 777 }); });
   await p.waitForTimeout(1500);
@@ -1847,6 +1884,7 @@ for (const reduced of [false, true]) {
   await p.goto(new URL('/?seed=42', url).href);
   await p.waitForSelector('.splash .menu');
   await p.tap('.splash .story');
+  if (await p.$('.splash .menu.choice')) await p.tap('.splash .menu.choice .cont');   // v1.3.2: a saved mode opens CONTINUE / NEW GAME / BACK
   await p.waitForTimeout(700);
   await T(() => { document.querySelector('.tipbox .go')?.click(); window.__numberz.skipDrawout(); });
   await p.waitForTimeout(600);
@@ -1918,6 +1956,7 @@ for (const reduced of [false, true]) {
   check('1.2.3 sound muted: sliding EFFECTS above 0 turns sound back on', r.s.muted === false && r.s.sfxVol === 0.7, JSON.stringify(r));
   await p.click('.panel.settings .x');
   await p.click('.splash .story');
+  if (await p.$('.splash .menu.choice')) await p.click('.splash .menu.choice .cont');   // v1.3.2: a saved mode opens CONTINUE / NEW GAME / BACK
   await p.waitForTimeout(800);
   await T(() => { window.__numberz.hud.hideTipBox(); window.__numberz.playSandbox({ hub: 4, wells: 16, tools: 'all', disabled: [], negatives: false, big: false, extreme: false, seed: 555 }); });
   await p.waitForFunction(() => !window.__numberz.intro.on, null, { timeout: 25000 }).catch(() => {});
@@ -2009,9 +2048,10 @@ for (const reduced of [false, true]) {
     survBtn: !!document.querySelector('.splash .survival'),
     sub: document.querySelector('.splash .logosub')?.textContent ?? '',
   }));
-  check('1.3 title screen: SURVIVAL button present alongside Story/Sandbox and BUILD 1.3.1', menu13.survBtn && /BUILD 1.3.1/.test(menu13.sub), JSON.stringify(menu13));
+  check('1.3 title screen: SURVIVAL button present alongside Story/Sandbox and BUILD 1.3.2', menu13.survBtn && /BUILD 1.3.2/.test(menu13.sub), JSON.stringify(menu13));
 
   await p.click('.splash .survival');
+  if (await p.$('.splash .menu.choice')) await p.click('.splash .menu.choice .cont');   // v1.3.2: a saved mode opens CONTINUE / NEW GAME / BACK
   await p.waitForTimeout(500);
   await T(() => window.__numberz.skipDrawout());
   await p.waitForTimeout(150);
@@ -2102,12 +2142,16 @@ for (const reduced of [false, true]) {
     surv: document.querySelector('.splash .survival')?.textContent ?? '',
     newSurv: !!document.querySelector('.splash .newsurvival'),
   }));
-  check('1.3 Survival save: title screen shows CONTINUE · WAVE 1 and NEW SURVIVAL',
-    /CONTINUE · WAVE 1/.test(savedSplash.surv) && savedSplash.newSurv,
+  check('1.3 Survival save: title screen shows CONTINUE · WAVE 1 (and 1.3.2: no separate NEW SURVIVAL button)',
+    /CONTINUE · WAVE 1/.test(savedSplash.surv) && !savedSplash.newSurv,
     JSON.stringify(savedSplash));
 
   // Wave 6 SURVIVAL COMPLETE screen
-  await p.click('.splash .survival');
+  await p.click('.splash .survival');   // v1.3.2: opens CONTINUE / NEW GAME / BACK
+  await p.waitForSelector('.splash .menu.choice .cont');
+  const survChoice = await T(() => [...document.querySelectorAll('.splash .menu .btn')].map((b) => (b.textContent || '').replace(/\s+/g, ' ').trim()));
+  check('1.3.2: Survival with a save opens CONTINUE · WAVE 1 / NEW GAME / BACK', survChoice.length === 3 && /^CONTINUE\s*WAVE 1/.test(survChoice[0]) && /^NEW GAME/.test(survChoice[1]) && /^BACK/.test(survChoice[2]), JSON.stringify(survChoice));
+  await p.click('.splash .menu.choice .cont');
   await p.waitForTimeout(300);
   await T(() => {
     const w = window.__numberz.world;
@@ -2192,5 +2236,5 @@ check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();
 await server.close();
 const failed = results.filter((r) => !r.ok);
-console.log(`\n${results.length - failed.length}/${results.length} checks passed. Screenshots in ${outDir}`);
+console.log(`\n${results.length - failed.length}/${results.length} checks passed. ${NO_SHOTS ? 'Screenshots disabled (--no-shots)' : 'Screenshots in ' + outDir}`);
 process.exit(failed.length ? 1 : 0);

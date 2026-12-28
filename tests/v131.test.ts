@@ -199,6 +199,6 @@ describe('1.3.1 toolbar order, points & version', () => {
     expect(css).toMatch(/\.survcover \{[^}]*background: #000/);
     const main = await src('src/main.ts');
     expect(main).toContain('syncSurvivalCover');
-    expect(pkg.version).toBe('1.3.1');
+    expect(pkg.version).toBe('1.3.2');
   });
 });
