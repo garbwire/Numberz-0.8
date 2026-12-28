@@ -111,7 +111,7 @@ describe('1.2.2 CPU text and results card', () => {
     expect(main).not.toMatch(/pausedBeforeResult/);
   });
   it('version 1.2.3, saves still v10', () => {
-    expect(pkg.version).toBe('1.3.1');
+    expect(pkg.version).toBe('1.3.2');
     expect(serialize(new World(1), new Camera()).version).toBe(10);
   });
 });

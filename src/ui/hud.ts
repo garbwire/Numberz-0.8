@@ -157,7 +157,7 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.3.1'));
+    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.3.2'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
@@ -1354,56 +1354,112 @@ export class Hud {
   }
 
   // ================================================================ title screen
-  /** The title screen: NUMBERZ logo, STORY, SANDBOX, SETTINGS. The game waits behind it. */
+  /** The title screen: NUMBERZ logo, STORY, SANDBOX, SURVIVAL, SETTINGS. The game waits behind it. */
   showSplash() {
     this.actions.goingToMenu?.();
     clearTimeout(this.alertTimer); this.alertEl.style.display = 'none'; // 0.7: a big alert from the last board does not follow you to the title screen
     if (this.splashEl) return;
     this.closeOverlay();
     const el = h('div', 'splash');
-    const story = this.actions.hasSave('story');
-    const sandbox = this.actions.hasSave('sandbox');
-    const survival = this.actions.hasSave('survival');
-    const best = this.actions.survivalBest();
-    const survSub = survival ? `CONTINUE · ${survival}` : best.bestGoals > 0 ? `BEST: W${best.bestWave} · ${best.bestGoals} GOALS` : 'POINT BUDGET · DRAFT';
-    const small = (t: string) => `<small>${t || '&nbsp;'}</small>`;
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">Math Matrix // BUILD 1.3.1</div>
-        <div class="menu">
-          <button class="btn story">STORY${small(story ? `CONTINUE · ${story}` : 'NEW · 3 STAGES')}</button>
-          ${story ? `<button class="btn newstory">NEW STORY${small('&nbsp;')}</button>` : ''}
-          <button class="btn sandbox">SANDBOX${small(sandbox ? `CONTINUE · ${sandbox}` : 'YOUR BOARD · YOUR RULES')}</button>
-          ${sandbox ? `<button class="btn newsandbox">NEW SANDBOX${small('&nbsp;')}</button>` : ''}
-          <button class="btn survival">SURVIVAL${small(survSub)}</button>
-          ${survival ? `<button class="btn newsurvival">NEW SURVIVAL${small('&nbsp;')}</button>` : ''}
-          <button class="btn settings">SETTINGS${small('&nbsp;')}</button>
-        </div>
+        <div class="logosub">Math Matrix // BUILD 1.3.2</div>
+        <div class="menu"></div>
         <div class="splashfoot">CLICK TO START · K MUTES SOUND</div>
       </div>
       <a class="privlink" href="/privacy" target="_blank" rel="noopener">PRIVACY</a>`;
     el.querySelector('.logo')!.appendChild(makeLedLogo());
     // 1.1.1: the looping cat / matrix-rain video behind the menu (replaces the old title-screen rain canvas)
     this.attachSplashVideo(el);
-    el.querySelector('.story')!.addEventListener('click', () => { this.hideSplash(); this.actions.startStory(false); });
-    el.querySelector('.newstory')?.addEventListener('click', () => this.confirm('NEW STORY?', 'Erase your story progress and restart at Stage 1', 'NEW STORY', () => { this.hideSplash(); this.actions.startStory(true); }));
-    el.querySelector('.sandbox')!.addEventListener('click', () => {
-      if (this.actions.hasSave('sandbox')) { this.hideSplash(); this.actions.continueSandbox(); }
-      else this.showSandbox();
-    });
-    el.querySelector('.newsandbox')?.addEventListener('click', () => this.confirm('NEW SANDBOX?', 'Erase your saved sandbox and start a new one.', 'NEW SANDBOX', () => this.showSandbox()));
-    el.querySelector('.survival')!.addEventListener('click', () => { this.hideSplash(); this.actions.startSurvival(false); });
-    el.querySelector('.newsurvival')?.addEventListener('click', () => this.confirm('NEW SURVIVAL?', 'Erase your saved Survival run and start fresh at Wave 1?', 'NEW SURVIVAL', () => { this.hideSplash(); this.actions.startSurvival(true); }));
-    el.querySelector('.settings')!.addEventListener('click', () => this.toggleSettings());
     this.root.appendChild(el);
     this.splashEl = el;
+    this.splashChoice = null;
+    // v1.3.2: Esc on a mode's CONTINUE / NEW GAME / BACK panel goes back to the 4-button menu
+    // (a confirm or Settings opened on top of it keeps Esc as it was).
+    this.splashEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || this.splashEl !== el || !this.splashChoice || this.overlay) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      this.renderSplashMenu(this.splashChoice);
+    };
+    window.addEventListener('keydown', this.splashEsc, true);
+    this.renderSplashMenu();
+  }
+  /** v1.3.2: which mode's choice panel is open on the title screen (null = the 4-button menu). */
+  private splashChoice: GameMode | null = null;
+  private splashEsc: ((e: KeyboardEvent) => void) | null = null;
+  get splashChoiceOpen(): GameMode | null { return this.splashEl ? this.splashChoice : null; }
+
+  /**
+   * v1.3.2 condensed title menu: STORY, SANDBOX, SURVIVAL, SETTINGS.
+   * A mode with a saved game opens CONTINUE (with its small detail line) / NEW GAME / BACK in the same box;
+   * a mode without a save starts a new game straight away, exactly as its old menu button did.
+   */
+  private renderSplashMenu(focus?: GameMode) {
+    const el = this.splashEl;
+    const menu = el?.querySelector<HTMLElement>('.menu');
+    if (!el || !menu) return;
+    this.splashChoice = null;
+    const story = this.actions.hasSave('story');
+    const sandbox = this.actions.hasSave('sandbox');
+    const survival = this.actions.hasSave('survival');
+    const best = this.actions.survivalBest();
+    const survSub = survival ? `CONTINUE · ${survival}` : best.bestGoals > 0 ? `BEST: W${best.bestWave} · ${best.bestGoals} GOALS` : 'POINT BUDGET · DRAFT';
+    const small = (t: string) => `<small>${t || '&nbsp;'}</small>`;
+    menu.classList.remove('choice');
+    menu.removeAttribute('aria-label');
+    menu.innerHTML = `
+          <button class="btn story">STORY${small(story ? `CONTINUE · ${story}` : 'NEW · 3 STAGES')}</button>
+          <button class="btn sandbox">SANDBOX${small(sandbox ? `CONTINUE · ${sandbox}` : 'YOUR BOARD · YOUR RULES')}</button>
+          <button class="btn survival">SURVIVAL${small(survSub)}</button>
+          <button class="btn settings">SETTINGS${small('&nbsp;')}</button>`;
+    const pick = (mode: GameMode, saved: string | null, startNew: () => void) => {
+      if (saved) this.renderSplashChoice(mode, saved);
+      else startNew();
+    };
+    menu.querySelector('.story')!.addEventListener('click', () => pick('story', story, () => { this.hideSplash(); this.actions.startStory(false); }));
+    menu.querySelector('.sandbox')!.addEventListener('click', () => pick('sandbox', sandbox, () => this.showSandbox()));
+    menu.querySelector('.survival')!.addEventListener('click', () => pick('survival', survival, () => { this.hideSplash(); this.actions.startSurvival(false); }));
+    menu.querySelector('.settings')!.addEventListener('click', () => this.toggleSettings());
+    if (focus) menu.querySelector<HTMLElement>(`.${focus}`)?.focus();
+    layoutSplash(el);
+  }
+
+  /** v1.3.2: CONTINUE / NEW GAME / BACK for one mode, in place of the menu. */
+  private renderSplashChoice(mode: GameMode, saved: string) {
+    const el = this.splashEl;
+    const menu = el?.querySelector<HTMLElement>('.menu');
+    if (!el || !menu) return;
+    this.splashChoice = mode;
+    const small = (t: string) => `<small>${t || '&nbsp;'}</small>`;
+    menu.classList.add('choice');
+    menu.setAttribute('aria-label', `${mode.toUpperCase()}`);
+    menu.innerHTML = `
+          <button class="btn cont">CONTINUE${small(`${saved}`)}</button>
+          <button class="btn newgame">NEW GAME${small('&nbsp;')}</button>
+          <button class="btn back">BACK${small('&nbsp;')}</button>`;
+    menu.querySelector('.cont')!.addEventListener('click', () => {
+      if (mode === 'sandbox') { this.hideSplash(); this.actions.continueSandbox(); }
+      else if (mode === 'survival') { this.hideSplash(); this.actions.startSurvival(false); }
+      else { this.hideSplash(); this.actions.startStory(false); }
+    });
+    // NEW GAME keeps the old NEW STORY / NEW SANDBOX / NEW SURVIVAL overwrite confirm
+    menu.querySelector('.newgame')!.addEventListener('click', () => {
+      if (mode === 'sandbox') this.confirm('NEW SANDBOX?', 'Erase your saved sandbox and start a new one.', 'NEW SANDBOX', () => this.showSandbox());
+      else if (mode === 'survival') this.confirm('NEW SURVIVAL?', 'Erase your saved Survival run and start fresh at Wave 1?', 'NEW SURVIVAL', () => { this.hideSplash(); this.actions.startSurvival(true); });
+      else this.confirm('NEW STORY?', 'Erase your story progress and restart at Stage 1', 'NEW STORY', () => { this.hideSplash(); this.actions.startStory(true); });
+    });
+    menu.querySelector('.back')!.addEventListener('click', () => this.renderSplashMenu(mode));
+    menu.querySelector<HTMLElement>('.cont')?.focus();
+    layoutSplash(el);
   }
   hideSplash() {
     // 1.1.1: stop and unload the title video so it uses no CPU / GPU during play
     const v = this.splashEl?.querySelector<HTMLVideoElement>('video.splashvideo');
     if (v) { v.pause(); v.querySelectorAll('source').forEach((src) => src.remove()); v.removeAttribute('src'); v.load(); }
     this.splashLayoutOff?.(); this.splashLayoutOff = null;
+    if (this.splashEsc) { window.removeEventListener('keydown', this.splashEsc, true); this.splashEsc = null; }
+    this.splashChoice = null;
     this.splashEl?.remove(); this.splashEl = null;
   }
 
