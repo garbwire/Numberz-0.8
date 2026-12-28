@@ -311,7 +311,7 @@ describe('1.1 privacy page', () => {
     // --single would put its own "**" rule FIRST and swallow /privacy, so the start script relies on serve.json instead
     expect(pkg.scripts.start).not.toContain('--single');
     expect(pkg.scripts.start).toContain('dist');
-    expect(readFileSync('vite.config.ts', 'utf8')).toContain("'/privacy.html'");
+    expect(readFileSync('vite.config.ts', 'utf8')).toContain("'/numberz/privacy.html'"); // dev/preview rewrite target sits under the /numberz/ base
   });
   it('the production server (serve-handler with dist/serve.json) answers /privacy with the page and other paths with the game', async () => {
     const fs = await node('node:fs');

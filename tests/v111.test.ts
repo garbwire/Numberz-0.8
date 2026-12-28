@@ -21,7 +21,7 @@ describe('1.1.1 title-screen background', () => {
 
   it('the three art files are in public/splash, small enough, and carry no encoder / personal metadata', async () => {
     const { readFileSync, statSync } = await node('node:fs');
-    expect([SPLASH_WEBM, SPLASH_MP4, SPLASH_POSTER]).toEqual(['/splash/splash.webm', '/splash/splash.mp4', '/splash/splash-poster.webp']);
+    expect([SPLASH_WEBM, SPLASH_MP4, SPLASH_POSTER]).toEqual(['/numberz/splash/splash.webm', '/numberz/splash/splash.mp4', '/numberz/splash/splash-poster.webp']);
     for (const f of ['splash.webm', 'splash.mp4', 'splash-poster.webp']) {
       const p = `public/splash/${f}`;
       const size = statSync(p).size;

@@ -341,7 +341,7 @@ const vidInfo = () => N(() => {
 const v1 = await vidInfo(); await page.waitForTimeout(400); const v2 = await vidInfo();
 check('1.1.1: title screen plays the looping muted background video (WebM first, then MP4; poster set; cover)',
   v1.videos === 1 && !v1.paused && v2.t !== v1.t && v1.muted && v1.loop && v1.inline && v1.fit === 'cover' && !v1.rain
-  && v1.sources.join() === '/splash/splash.webm,/splash/splash.mp4' && v1.poster === 'splash-poster.webp', JSON.stringify({ v1, v2t: v2.t }));
+  && v1.sources.join() === '/numberz/splash/splash.webm,/numberz/splash/splash.mp4' && v1.poster === 'splash-poster.webp', JSON.stringify({ v1, v2t: v2.t }));
 for (const [w, h, name] of [[1920, 1080, 'r111-title-splash.png'], [1280, 800, 'r111-title-splash-narrow.png']]) {
   await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(500); await shot(name);
 }
