@@ -24,9 +24,9 @@ import { HOME_SCREEN_TIP, fullscreenSupport, goalBarInfo, isCompact, isFullscree
 import { fmtTime, type BestResult, type LevelScore } from '../game/score';
 
 /** 1.1.1 title-screen background (public/splash/): WebM first, then MP4, plus a light poster. */
-export const SPLASH_POSTER = '/splash/splash-poster.webp';
-export const SPLASH_WEBM = '/splash/splash.webm';
-export const SPLASH_MP4 = '/splash/splash.mp4';
+export const SPLASH_POSTER = '/numberz/splash/splash-poster.webp';
+export const SPLASH_WEBM = '/numberz/splash/splash.webm';
+export const SPLASH_MP4 = '/numberz/splash/splash.mp4';
 
 export interface HudActions {
   selectTool(t: ToolId | null): void;

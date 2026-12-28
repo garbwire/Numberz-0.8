@@ -148,9 +148,11 @@ describe('1.2.1 full screen', () => {
     expect(['standalone', 'fullscreen']).toContain(m.display);
     expect(m.background_color).toBe('#000000');
     expect(m.theme_color).toBe('#000000');
-    expect(m.start_url).toBe('/');
+    expect(m.start_url).toBe('/numberz/');
+    expect(m.scope).toBe('/numberz/');
     for (const ic of m.icons) {
-      const f = `public${ic.src}`;
+      expect(ic.src.startsWith('/numberz/')).toBe(true);
+      const f = `public${ic.src.slice('/numberz'.length)}`;
       expect(fs.existsSync(f)).toBe(true);
       const b: Uint8Array = fs.readFileSync(f);
       expect([...b.slice(1, 4)].map((c) => String.fromCharCode(c)).join('')).toBe('PNG');
@@ -161,7 +163,7 @@ describe('1.2.1 full screen', () => {
     expect(JSON.stringify(m)).not.toMatch(/@|http/i); // no addresses or links (the v1.1 name scan covers public/ too)
     expect(Object.keys(m).sort()).toEqual(['background_color', 'description', 'display', 'display_override', 'icons', 'name', 'orientation', 'scope', 'short_name', 'start_url', 'theme_color']);
     const html: string = fs.readFileSync('index.html', 'utf8');
-    for (const t of ['rel="manifest" href="/manifest.webmanifest"', 'rel="apple-touch-icon"', 'name="apple-mobile-web-app-capable" content="yes"', 'name="mobile-web-app-capable" content="yes"', 'name="apple-mobile-web-app-status-bar-style"'])
+    for (const t of ['rel="manifest" href="/numberz/manifest.webmanifest"', 'rel="apple-touch-icon"', 'name="apple-mobile-web-app-capable" content="yes"', 'name="mobile-web-app-capable" content="yes"', 'name="apple-mobile-web-app-status-bar-style"'])
       expect(html).toContain(t);
   });
   it('the production server still answers /privacy and the game, and serves the manifest + icons as files', async () => {
