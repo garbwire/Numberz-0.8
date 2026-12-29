@@ -52,7 +52,10 @@ function urlSeed(): number | undefined {
 const forcedSeed = urlSeed();
 const hadOldSave = takeOldSave();
 // Load the saved game automatically (the mode played last), or start fresh with a new random seed.
-let world = (forcedSeed === undefined ? loadGame(camera, lastMode()) ?? (lastMode() !== 'story' ? loadGame(camera, 'story') : null) : null) ?? new World(forcedSeed);
+const startupSave = forcedSeed === undefined ? loadGame(camera, lastMode()) ?? (lastMode() !== 'story' ? loadGame(camera, 'story') : null) : null;
+let world = startupSave ?? new World(forcedSeed);
+/** v1.3.3: the fresh story prepared behind the title screen on a first visit. The first STORY click enters it as it is. */
+let preparedStory: World | null = startupSave ? null : world;
 if (forcedSeed !== undefined) { settings.seenTipL1 = false; settings.seenTipL2 = false; }
 let dirty = false;
 let paused = false;
@@ -104,7 +107,20 @@ const hud = new Hud(document.getElementById('hud')!, {
   playSandbox: (cfg) => playSandbox(cfg),
   backToStory: () => backToStory(),
   edited: () => onEdit(),
-  startStory: (fresh) => { if (fresh) resetGame(); else if (world.mode !== 'story') backToStory(); enterGame(); },
+  startStory: (fresh) => {
+    if (fresh) resetGame();
+    else {
+      const played = world.mode === 'story' ? world.hasPlayed() : !!peekSave('story')?.played;
+      if (played || world === preparedStory) {
+        if (world.mode !== 'story') backToStory();
+      } else {
+        // v1.3.3: an unplayed story is not a save; start a new one without asking
+        if (world.mode !== 'story') autosave(true);
+        resetGame();
+      }
+    }
+    enterGame();
+  },
   continueSandbox: () => continueSandbox(),
   startSurvival: (fresh) => startSurvival(fresh),
   hasSave: (mode) => saveLabel(mode),
@@ -163,11 +179,12 @@ function applySettings() {
 /** "STAGE 2 · L3"-style label for a saved game (title screen), or null. */
 function saveLabel(mode: GameMode): string | null {
   if (mode === world.mode) {
+    if (!world.hasPlayed()) return null;
     if (world.mode === 'survival') return world.survival?.gameOver ? null : `WAVE ${world.stage}`;
     return world.mode === 'sandbox' ? `${world.hub.size}×${world.hub.size} CPU` : world.allDone ? 'FREE BUILD' : `STAGE ${world.stage} · L${world.reached + 1}`;
   }
   const p = peekSave(mode);
-  if (!p) return null;
+  if (!p || !p.played) return null;
   if (mode === 'survival') return p.gameOver ? null : `WAVE ${p.wave ?? p.stage}`;
   return mode === 'sandbox' ? `${p.hub}×${p.hub} CPU` : p.allDone ? 'FREE BUILD' : `STAGE ${p.stage} · L${p.reached + 1}`;
 }
@@ -296,6 +313,7 @@ function openPendingDraft(bonusPts = 0, bonusSec = 0) {
 }
 
 function enterGame() {
+  preparedStory = null;
   paused = false;
   startupSound();
   if (world.mode === 'survival' && world.survival) {
@@ -335,7 +353,7 @@ function startSurvival(fresh: boolean) {
   if (world.mode !== 'survival' || !fresh) autosave(true);
   if (!fresh) {
     const loaded = world.mode === 'survival' && !world.survival?.gameOver ? world : loadGame(camera, 'survival');
-    if (loaded && loaded.mode === 'survival' && !loaded.survival?.gameOver) {
+    if (loaded && loaded.mode === 'survival' && !loaded.survival?.gameOver && loaded.hasPlayed()) {
       world = loaded;
       migrationNotice();
       lastDelivered = world.totalDelivered;

@@ -171,6 +171,23 @@ export class World {
   stageComplete = false;        // waiting for the player to start the next stage
   allDone = false;              // story finished (or sandbox board cleared): free build
   totalDelivered = 0;
+  /** v1.3.3: the player placed a tool or cleared a goal. Stays true even if the player later deletes or undoes everything. */
+  played = false;
+
+  /** Does this game count as a save the player can continue? Automatic traces drawn by the game don't count. */
+  hasPlayed(): boolean {
+    if (this.played) return true;
+    const sb = this.mode === 'sandbox';
+    const sv = this.mode === 'survival' ? this.survival : null;
+    this.played = this.stage > 1 || this.reached > 0 || this.stageComplete || this.allDone ||
+      this.totalDelivered > 0 || this.zeroWell !== null || this.scored.some(Boolean) || this.upCount.some((n) => n > 0) ||
+      (this.mode === 'story' && this.cornersOn) ||
+      (!(sb && this.sandbox?.tools !== 'corners') && this.upTier.some((n) => n > 0)) ||
+      !!(sv && (sv.wave > 1 || sv.goalsCleared > 0 || sv.wavesCleared > 0 || sv.draftStep > 0 || sv.pendingDraft ||
+        sv.deferredDraft || sv.endless || sv.wave6Won)) ||
+      [...this.buildings].some((b) => b.type !== 'well' && b.type !== 'hub' && b.type !== 'sink' && !b.auto);
+    return this.played;
+  }
   // ---- corners (carry over between stages)
   cornersOn = false;
   upTier = [0, 0, 0, 0];
@@ -534,11 +551,14 @@ export class World {
       }
     }
     this.addBuilding(b);
+    // Player placements use the normal (locked-tool) checks. Game-drawn traces, loading and undo pass ignoreLocks.
+    if (!ignoreLocks) this.played = true;
     return b;
   }
 
   removeBuilding(b: Building) {
     if (b.type === 'hub' || b.type === 'well') return;
+    if (!b.auto && b.type !== 'sink') this.played = true;
     if (this.mode === 'survival' && this.survival) {
       if (b.paidFree) {
         const t = World.toolOfType(b.type);
@@ -1190,6 +1210,7 @@ export class World {
       if (!was && this.liveNow[i]) this.events.push({ kind: 'live', level: i + 1 });
       if (!was && this.liveNow[i] && !this.scored[i] && i <= this.reached) {
         this.scored[i] = true;
+        this.played = true;
         this.events.push({ kind: 'scored', level: i + 1, score: scoreLevel(this, i) });
         if (this.mode === 'survival' && this.survival) {
           const s = this.survival;

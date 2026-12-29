@@ -349,10 +349,10 @@ describe('1.3 Exponent/Factorial swap, victory screens & version', () => {
     expect(hud).toContain('Survival Mode');
   });
 
-  it('version 1.3.2, BUILD 1.3.2, saves still v10', async () => {
-    expect(pkg.version).toBe('1.3.2');
+  it('version 1.3.3, BUILD 1.3.3, saves still v10', async () => {
+    expect(pkg.version).toBe('1.3.3');
     const hud = await src('src/ui/hud.ts');
-    expect(hud.split('Math Matrix // BUILD 1.3.2').length - 1).toBe(2);
+    expect(hud.split('Math Matrix // BUILD 1.3.3').length - 1).toBe(2);
     expect(serialize(new World(1), new Camera()).version).toBe(10);
   });
 });

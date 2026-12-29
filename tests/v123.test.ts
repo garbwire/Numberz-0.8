@@ -166,8 +166,8 @@ describe('1.2.3 sandbox presets', () => {
 
 describe('1.2.3 version', () => {
   it('version 1.2.3, BUILD 1.3, saves still v10', async () => {
-    expect(pkg.version).toBe('1.3.2');
-    expect((await src('src/ui/hud.ts')).match(/Math Matrix \/\/ BUILD 1\.3\.2['<]/g)?.length).toBe(2);
+    expect(pkg.version).toBe('1.3.3');
+    expect((await src('src/ui/hud.ts')).match(/Math Matrix \/\/ BUILD 1\.3\.3['<]/g)?.length).toBe(2);
     expect(serialize(new World(1), new Camera()).version).toBe(10);
   });
 });

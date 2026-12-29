@@ -50,7 +50,7 @@
  *
  * Run:  npm run play-test        (needs Google Chrome or Chromium installed; set CHROME_PATH if needed)
  */
-import { createServer } from 'vite';
+import { createServer, preview } from 'vite';
 import { chromium } from 'playwright-core';
 import { existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -69,8 +69,10 @@ const executablePath = chromePaths.find((p) => existsSync(p));
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 5199, strictPort: false } });
 await server.listen();
-const url = server.resolvedUrls.local[0];
-console.log('dev server:', url);
+// --preview runs the browser against the built dist (run npm run build first); the dev server still supplies test modules
+const pv = process.argv.includes('--preview') ? await preview({ root, logLevel: 'error', preview: { port: 5196, strictPort: true } }) : null;
+const url = (pv ?? server).resolvedUrls.local[0];
+console.log(pv ? 'preview (built dist):' : 'dev server:', url);
 const board = await server.ssrLoadModule('/src/game/board.ts');
 const drawoutMod = await server.ssrLoadModule('/src/game/drawout.ts');
 
@@ -333,8 +335,8 @@ await page.waitForTimeout(1200);
 // ---------------------------------------------------------------- 1.2.3: no password; the title screen opens straight on the menu
 const gate = await N(() => { const el = document.querySelector('.splash'); return { pw: !!el?.querySelector('.pw, .gate'), story: !!el?.querySelector('.story') && el.querySelector('.story').offsetParent !== null, sandbox: !!el?.querySelector('.sandbox') && el.querySelector('.sandbox').offsetParent !== null }; });
 check('1.2.3 title screen: no password asked; STORY and SANDBOX are shown straight away', !gate.pw && gate.story && gate.sandbox, JSON.stringify(gate));
-const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.3.2'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
-check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.3.2", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
+const splash = await N(() => { const el = document.querySelector('.splash'); return { open: window.__numberz.hud.splashOpen, logo: !!el?.querySelector('.logo canvas'), sub: el?.textContent?.includes('Math Matrix // BUILD 1.3.3'), btns: ['.story', '.sandbox', '.settings'].every((q) => !!el?.querySelector(q)), story: el?.querySelector('.story')?.textContent ?? '', sandbox: el?.querySelector('.sandbox')?.textContent ?? '', sizes: [...el.querySelectorAll('.menu .btn')].map((b) => { const r=b.getBoundingClientRect(); return { t: b.textContent.trim().slice(0,20), w: Math.round(r.width), h: Math.round(r.height) }; }) }; });
+check('title screen: dot-matrix NUMBERZ logo, "Math Matrix // BUILD 1.3.3", STORY / SANDBOX / SETTINGS', splash.open && splash.logo && splash.sub && splash.btns && /STORY/.test(splash.story) && /SANDBOX/.test(splash.sandbox), splash.story + ' | ' + splash.sandbox);
 check('1.0: main menu buttons are all the same width and height', splash.sizes.length >= 3 && splash.sizes.every((b) => b.w === splash.sizes[0].w && b.h === splash.sizes[0].h && b.w >= 300 && b.h >= 60), JSON.stringify(splash.sizes));
 await shot('r11-n02-splash-menu.png');
 // ---------------------------------------------------------------- 1.1.1: looping background video on the title screen
@@ -1610,7 +1612,7 @@ check('MAIN MENU → STORY MODE continues the story save', s.mode === 'story' &&
       const fb = parseFloat(el.style.getPropertyValue('--faceb')); const logo = el.querySelector('.logo canvas').getBoundingClientRect(); const sub = el.querySelector('.logosub')?.textContent;
       const menu = el.querySelector('.menu').getBoundingClientRect();
       return { portrait: el.classList.contains('portrait'), bg: cs.backgroundImage.slice(0, 60), fb, logoTop: logo.top, menuB: menu.bottom, menuR: menu.right, menuL: menu.left, sub }; });
-    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.3.2`,
+    check(`1.2.1 ${vw}x${vh} title: portrait tint is a gradient that only starts below the cat's face (above the logo); menu on screen; BUILD 1.3.3`,
       ti.portrait && /^linear-gradient/.test(ti.bg) && ti.fb > 40 && ti.fb <= ti.logoTop + 30 && ti.menuB <= vh && ti.menuL >= 0 && ti.menuR <= vw && /BUILD 1\.3/.test(ti.sub ?? ''), JSON.stringify(ti));
     // fresh save: the welcome tip fits the phone and uses touch wording; every popup fits a 360 px screen
     await startStory(p, T);
@@ -2048,7 +2050,7 @@ for (const reduced of [false, true]) {
     survBtn: !!document.querySelector('.splash .survival'),
     sub: document.querySelector('.splash .logosub')?.textContent ?? '',
   }));
-  check('1.3 title screen: SURVIVAL button present alongside Story/Sandbox and BUILD 1.3.2', menu13.survBtn && /BUILD 1.3.2/.test(menu13.sub), JSON.stringify(menu13));
+  check('1.3 title screen: SURVIVAL button present alongside Story/Sandbox and BUILD 1.3.3', menu13.survBtn && /BUILD 1.3.3/.test(menu13.sub), JSON.stringify(menu13));
 
   await p.click('.splash .survival');
   if (await p.$('.splash .menu.choice')) await p.click('.splash .menu.choice .cont');   // v1.3.2: a saved mode opens CONTINUE / NEW GAME / BACK
@@ -2232,9 +2234,134 @@ const glowLeft = await N(() => {
 check('1.0: no glow setting, and no CSS text-shadow / box-shadow / drop-shadow glow on the UI',
   glowLeft.settingsGlow === undefined && glowLeft.samples.every((x) => (x.ts === 'none' || !x.ts) && (x.bs === 'none' || !x.bs) && !/drop-shadow|glow/i.test(x.fil || '')),
   JSON.stringify(glowLeft));
+// ---------------------------------------------------------------- 1.3.3: only a game the player actually played offers CONTINUE
+for (const mode of ['story', 'sandbox', 'survival']) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push('1.3.3 ' + mode + ': ' + e.message));
+  const T = (fn, arg) => p.evaluate(fn, arg);
+  const label = mode.toUpperCase();
+  const key = mode === 'story' ? 'numberz.save.v3' : mode === 'sandbox' ? 'numberz.sandbox.v3' : 'numberz.survival.v3';
+  const viewState = () => T((mode) => ({
+    splash: !!document.querySelector('.splash'),
+    choice: !!document.querySelector('.splash .menu.choice'),
+    setup: !!document.querySelector('.panel.sandbox'),
+    confirm: document.querySelector('.panel.confirm')?.textContent ?? '',
+    cont: document.querySelector('.splash .' + mode)?.textContent ?? '',
+    mode: window.__numberz.world.mode,
+    seed: window.__numberz.world.seed,
+    played: window.__numberz.world.played,
+    clock: window.__numberz.world.survival?.clockSec ?? null,
+  }), mode);
+  const enter = async () => {
+    await p.click('.splash .' + mode);
+    if (mode === 'sandbox' && await p.$('.panel.sandbox .go')) await p.click('.panel.sandbox .go');
+    await p.waitForTimeout(250);
+    await T(() => { window.__numberz.skipDrawout(); window.__numberz.hud.hideTipBox(); });
+  };
+  const menu = async () => {
+    await T(() => window.__numberz.showSplash());
+    await p.waitForSelector('.splash .menu');
+  };
+
+  await p.goto(url);
+  await p.waitForSelector('.splash .menu');
+  const first = await viewState();
+  check('1.3.3 ' + label + ': fresh visit has no CONTINUE line', !/CONTINUE/.test(first.cont), first.cont);
+  await p.click('.splash .' + mode);
+  await p.waitForTimeout(200);
+  const opened = await viewState();
+  check('1.3.3 ' + label + ': fresh visit goes straight ' + (mode === 'sandbox' ? 'to Sandbox setup' : 'into a new game'),
+    !opened.choice && (mode === 'sandbox' ? opened.setup : !opened.splash && opened.mode === mode), JSON.stringify(opened));
+  if (mode === 'sandbox' && opened.setup) await p.click('.panel.sandbox .go');
+  await p.waitForTimeout(400);
+  await T(() => { window.__numberz.skipDrawout(); window.__numberz.hud.hideTipBox(); });
+
+  // Merely choosing a tool and backing out is not playing.
+  await p.keyboard.press('1');
+  await menu();
+  const untouched = await viewState();
+  check('1.3.3 ' + label + ': backing out without playing shows no CONTINUE', !/CONTINUE/.test(untouched.cont), untouched.cont);
+  await p.reload();
+  await p.waitForSelector('.splash .menu');
+  const untouchedReload = await viewState();
+  await p.click('.splash .' + mode);
+  await p.waitForTimeout(200);
+  const reopened = await viewState();
+  check('1.3.3 ' + label + ': after reloading an unplayed game, the mode still starts new with no panel',
+    !/CONTINUE/.test(untouchedReload.cont) && !reopened.choice &&
+    (mode === 'sandbox' ? reopened.setup : !reopened.splash && reopened.mode === mode) &&
+    (mode !== 'survival' || reopened.clock > 145), JSON.stringify(reopened));
+  if (mode === 'sandbox' && reopened.setup) await p.click('.panel.sandbox .go');
+  await p.waitForTimeout(250);
+  await T(() => { window.__numberz.skipDrawout(); window.__numberz.hud.hideTipBox(); });
+
+  const tool = mode === 'story' ? '1' : '2';
+  await p.keyboard.press(tool);
+  const spot = await T(() => {
+    const n = window.__numberz, w = n.world;
+    let x = 30, y = 30;
+    while (w.get(x, y)) x--;
+    const c = n.camera, [sx, sy] = n.playAreaCenter();
+    c.scale = 48;
+    c.x = x + 0.5 - (sx - c.width / 2) / c.scale;
+    c.y = y + 0.5 - (sy - c.height / 2) / c.scale;
+    const [px, py] = n.tileCenter(x, y);
+    return { x, y, px, py };
+  });
+  await p.mouse.move(spot.px, spot.py);
+  await p.mouse.click(spot.px, spot.py);
+  await p.waitForTimeout(150);
+  const placed = await T(({ x, y }) => {
+    const w = window.__numberz.world, b = w.get(x, y);
+    return { exists: !!b && !b.auto, type: b?.type, played: w.played, seed: w.seed };
+  }, spot);
+  await menu();
+  const after = await viewState();
+  check('1.3.3 ' + label + ': after placing a tool the menu shows CONTINUE', placed.exists && placed.played && /CONTINUE · /.test(after.cont), JSON.stringify({ placed, cont: after.cont }));
+
+  await p.reload();
+  await p.waitForSelector('.splash .menu');
+  await p.click('.splash .' + mode);
+  await p.waitForTimeout(150);
+  const choice = await viewState();
+  let confirm = '';
+  if (choice.choice) {
+    await p.click('.splash .menu.choice .newgame');
+    confirm = (await viewState()).confirm;
+    if (await p.$('.panel.confirm .no')) await p.click('.panel.confirm .no');
+    await p.click('.splash .menu.choice .cont');
+    await p.waitForTimeout(200);
+  }
+  const continued = await T(({ x, y }) => {
+    const w = window.__numberz.world;
+    return { mode: w.mode, seed: w.seed, exists: !!w.get(x, y) && !w.get(x, y).auto, splash: !!document.querySelector('.splash') };
+  }, spot);
+  check('1.3.3 ' + label + ': played game survives reload, CONTINUE restores it, NEW GAME still asks before overwriting',
+    choice.choice && confirm.includes('NEW ' + label + '?') && !continued.splash && continued.mode === mode &&
+    continued.seed === placed.seed && continued.exists, JSON.stringify({ choice, confirm, continued }));
+
+  // Turn the stored game into an older save (before 1.3.3 there was no played flag).
+  await T((key) => {
+    window.__numberz.save();
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (k === key) { const d = JSON.parse(v); delete d.played; v = JSON.stringify(d); }
+      return orig.call(this, k, v);
+    };
+    localStorage.setItem(key, localStorage.getItem(key));
+  }, key);
+  await p.reload();
+  await p.waitForSelector('.splash .menu');
+  const old = await viewState();
+  check('1.3.3 ' + label + ': an older save with a placed tool still shows CONTINUE', /CONTINUE · /.test(old.cont), old.cont);
+  await ctx.close();
+}
+
 check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();
 await server.close();
+if (pv) await pv.close();
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed. ${NO_SHOTS ? 'Screenshots disabled (--no-shots)' : 'Screenshots in ' + outDir}`);
 process.exit(failed.length ? 1 : 0);
