@@ -6,11 +6,11 @@ import pkg from '../package.json';
 const src = (rel: string) => readFile(new URL('../' + rel, import.meta.url), 'utf8');
 
 describe('1.3.2 condensed title menu', () => {
-  it('version 1.3.2 and BUILD 1.3.2 on the title screen and in the game', async () => {
-    expect(pkg.version).toBe('1.3.2');
+  it('version 1.3.3 and BUILD 1.3.3 on the title screen and in the game', async () => {
+    expect(pkg.version).toBe('1.3.3');
     const hud = await src('src/ui/hud.ts');
-    expect(hud.split('Math Matrix // BUILD 1.3.2').length - 1).toBe(2);
-    expect(hud).not.toContain('BUILD 1.3.1');
+    expect(hud.split('Math Matrix // BUILD 1.3.3').length - 1).toBe(2);
+    expect(hud).not.toContain('BUILD 1.3.2');
   });
 
   it('the main menu has exactly 4 buttons: STORY, SANDBOX, SURVIVAL, SETTINGS (no separate NEW buttons)', async () => {

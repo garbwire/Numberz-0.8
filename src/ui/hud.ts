@@ -157,7 +157,7 @@ export class Hud {
   private build() {
     const brand = h('div', 'brand');
     brand.appendChild(makeWordmark('NUMBERZ', 4));
-    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.3.2'));
+    brand.appendChild(h('div', 'sub', 'Math Matrix // BUILD 1.3.3'));
     this.root.appendChild(brand);
 
     // ---- top-right: buttons + goal
@@ -1364,7 +1364,7 @@ export class Hud {
     el.innerHTML = `
       <div class="splashbox">
         <div class="logo"></div>
-        <div class="logosub">Math Matrix // BUILD 1.3.2</div>
+        <div class="logosub">Math Matrix // BUILD 1.3.3</div>
         <div class="menu"></div>
         <div class="splashfoot">CLICK TO START · K MUTES SOUND</div>
       </div>

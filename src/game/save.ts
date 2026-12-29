@@ -61,6 +61,7 @@ interface SaveData {
   pinLast: number[]; upTier: number[]; upCount: number[]; totalDelivered: number;
   camera: { x: number; y: number; scale: number }; wells: { x: number; y: number; o: Dir[]; v?: number }[]; buildings: SavedBuilding[];
   ls?: number[]; sc?: number[]; // v0.8: ticks since each level opened; which levels are already scored
+  played?: boolean; // v1.3.3: optional; missing in older saves, which are judged by their pieces and progress
   zw?: [number, number]; // Stage 1 start: the well the player picked as the 0-well (before the CPU switched on)
 }
 
@@ -94,6 +95,7 @@ export function serialize(w: World, cam: Camera): SaveData {
     camera: { x: cam.x, y: cam.y, scale: cam.scale }, wells, buildings,
     ls: w.levelStart.map((t) => Math.min(1e7, Math.max(0, w.tick - t))), sc: w.scored.map((x) => (x ? 1 : 0)),
     ...(zw ? { zw } : {}),
+    played: w.hasPlayed(),
     ...(w.mode === 'survival' && w.survival ? {
       survival: {
         ...w.survival,
@@ -272,6 +274,9 @@ export function deserialize(data: unknown, cam?: Camera): World {
     w.levelPar[i] = parFor(w, i);
     w.scored[i] = Array.isArray(d.sc) ? d.sc[i] === 1 : (i < w.reached || w.liveNow[i] || w.allDone);
   }
+  // v1.3.3: restore the flag (or work it out for an older save) before the player can clear the board
+  w.played = d.played === true || savedProgress(d, w.mode);
+  w.hasPlayed();
   if (cam && d.camera && Number.isFinite(d.camera.x) && Number.isFinite(d.camera.y) && Number.isFinite(d.camera.scale)) {
     cam.x = d.camera.x; cam.y = d.camera.y; cam.scale = d.camera.scale;
     cam.zoomAt(0, 0, 1);
@@ -293,8 +298,25 @@ export function migrateMode(type: BType | 'divider', m: number): number {
   return 0;
 }
 
+/** Evidence of play in a saved game, including saves from before 1.3.3 (which have no played flag). */
+function savedProgress(d: SaveData, mode: GameMode): boolean {
+  const any = (v: unknown) => Array.isArray(v) && v.some((n) => Number(n) > 0);
+  const num = (v: unknown) => Number(v) || 0;
+  const sb = mode === 'sandbox';
+  const sv = mode === 'survival' ? d.survival : undefined;
+  const pieces = Array.isArray(d.buildings) && d.buildings.some((b) => b && typeof b === 'object' &&
+    b.t !== 'hub' && b.t !== 'well' && b.t !== 'sink' && b.au !== 1 &&
+    (Object.prototype.hasOwnProperty.call(TOOL_FOR, b.t) || b.t === 'wormout' || b.t === 'merger' || b.t === 'router' || RETIRED_TYPES.includes(b.t)));
+  return pieces || num(d.stage) > 1 || num(d.reached) > 0 || d.stageComplete === true || d.allDone === true ||
+    num(d.totalDelivered) > 0 || Array.isArray(d.zw) || any(d.sc) || any(d.upCount) ||
+    (mode === 'story' && d.cornersOn === true) ||
+    (!(sb && d.sandbox?.tools !== 'corners') && any(d.upTier)) ||
+    !!(sv && (num(sv.wave) > 1 || num(sv.goalsCleared) > 0 || num(sv.wavesCleared) > 0 || num(sv.draftStep) > 0 ||
+      (Array.isArray(sv.pendingDraft) && sv.pendingDraft.length === 3) || sv.deferredDraft || sv.endless || sv.wave6Won));
+}
+
 /** A quick look at a save without loading it (title screen labels). */
-export function peekSave(mode: GameMode): { stage: number; reached: number; allDone: boolean; hub: number; wave?: number; gameOver?: boolean } | null {
+export function peekSave(mode: GameMode): { stage: number; reached: number; allDone: boolean; hub: number; wave?: number; gameOver?: boolean; played: boolean } | null {
   try {
     const raw = localStorage.getItem(slotKey(mode));
     if (!raw) return null;
@@ -308,6 +330,7 @@ export function peekSave(mode: GameMode): { stage: number; reached: number; allD
       hub: Number(d.sandbox?.hub) || 4,
       wave: Number(d.survival?.wave) || Number(d.stage) || 1,
       gameOver: d.survival?.gameOver === true,
+      played: d.played === true || savedProgress(d, mode),
     };
   } catch { return null; }
 }
